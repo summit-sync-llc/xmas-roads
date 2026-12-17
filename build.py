@@ -442,14 +442,14 @@ def mileposts(text):
 
 def on_route(road, head, cat, pri):
     """Keep only alerts on the roads they will actually drive, and only ones that matter to a daytime driver."""
-    if any(w in head for w in SKIP_WORDS) or cat == "Rest Area":
+    if any(w.lower() in head.lower() for w in SKIP_WORDS) or cat in ("Rest Area", "Pass Report"):
         return False
     norm = road.replace("-", " ").upper()
     if norm in ("I 90", "I90"):
         return cat == "Road Report" or cat not in NIGHT_WORK or pri <= 2
     if norm in ("SR 20",):
         mp = mileposts(head)
-        return (not mp or min(mp) < 65) and cat != "Road Report"
+        return (not mp or min(mp) <= 59) and cat != "Road Report"  # Whidbey to I-5 at Burlington
     if norm in ("I 5", "I 405"):
         lo, hi = (180, 232) if norm == "I 5" else (11, 31)
         mp = mileposts(head)
