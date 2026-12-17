@@ -16,7 +16,7 @@ permissions:
   actions: write    # the "next" job dispatches the following run
 env:
   # Flip to "true" once Ryan approves the preview. Until then runs build and upload a preview artifact only.
-  LIVE: "false"
+  LIVE: "true"
 jobs:
   build:
     runs-on: ubuntu-latest
