@@ -646,6 +646,14 @@ SASS = {
         "The 2004.5 Ram: the half-year that Denny will explain to you, in full, at the first stop.",
         "Chains for a dually are a two-person job. Denny will say it's a one-person job. The co-pilot will be holding the flashlight anyway.",
     ],
+    "button": [
+        "Tap it when you pull out. Tap it again every time Denny 'just needs a quick stop.' It's done the math so you don't have to.",
+        "Resets every time Denny needs yet another bathroom break. We've budgeted for at least four.",
+        "One tap per departure. Denny's bladder has its own schedule, and this button respects it.",
+        "Pulled over again? Tap it. The button doesn't judge. The co-pilot might.",
+        "Works for gas stops, snack stops, and the 'I thought I heard a noise' stops.",
+        "Tap when the wheels start rolling. Tap again after Denny's 'last' stop. And the one after that.",
+    ],
     "early": [
         "Too early to call. Denny already called it, of course, but we're waiting on actual weather.",
         "This far out, the forecast is about as reliable as Denny's 'five more minutes' at a rest stop.",
@@ -870,7 +878,7 @@ def trip_card(plan, title, ens, alts, alt_plans):
     <div><span>Drive time with stops</span><b class="f-dur">{fmt_dur(lo)} to {fmt_dur(hi)}</b></div>
     <div><span>Arrive {esc(where_to)}</span><b class="f-arr">{fmt_time(b["depart"] + dt.timedelta(minutes=lo))} to {fmt_time(arrive_hi)}</b></div>
   </div>
-  {f'<button class="go-btn" type="button" data-dir="{plan["direction"]}">{esc(btn_label)}</button>' if -1 <= (plan["day"] - TODAY).days <= 1 else ""}
+  {f'<button class="go-btn" type="button" data-dir="{plan["direction"]}">{esc(btn_label)}</button><p class="btn-quip">{esc(sass("button"))}</p>' if -1 <= (plan["day"] - TODAY).days <= 1 else ""}
   <p class="left-msg" hidden></p>
   {"".join(f"<p>{l}</p>" for l in lines)}
   {"" if plan["timed"] else f'<p class="muted">This start time keeps the mountain pass in daylight. About 4 days before, on {esc((plan["day"] - dt.timedelta(days=4)).strftime("%A, %b %-d"))}, this page starts picking the best time to leave around the weather.</p>'}
@@ -1169,7 +1177,7 @@ footer{color:var(--mut);font-size:15px;padding:10px 0 40px}footer a{color:#6d28d
 .hq{font-style:italic;color:#f9a8d4!important;font-size:19px!important}.rq{display:block;margin-top:6px;font-style:italic;color:#9d174d;font-size:16px}
 li.truck{background:#fee2e2;border-radius:8px;padding:6px 10px;list-style:none;margin-left:-22px;margin-top:6px}
 .go-btn{display:block;width:100%;margin:6px 0 14px;padding:18px;border:0;border-radius:16px;font:800 22px Manrope,sans-serif;color:#fff;background:linear-gradient(90deg,#8b5cf6,#ec4899);cursor:pointer;box-shadow:0 8px 24px -10px #ec4899}
-.adds{margin:8px 0;font-size:17px}.adds li{margin:4px 0}.go-btn:active{transform:scale(.98)}.left-msg{background:#dcfce7;border-radius:12px;padding:12px 14px;font-size:19px}.left-msg a{color:#166534;font-weight:700}
+.btn-quip{margin:-6px 0 14px;text-align:center;font-style:italic;color:#9d174d;font-size:16px}.adds{margin:8px 0;font-size:17px}.adds li{margin:4px 0}.go-btn:active{transform:scale(.98)}.left-msg{background:#dcfce7;border-radius:12px;padding:12px 14px;font-size:19px}.left-msg a{color:#166534;font-weight:700}
 a.fuel{display:inline-block;margin-top:8px;margin-right:8px;padding:8px 12px;border-radius:10px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;font-weight:700;font-size:16px;text-decoration:none}
 .zoom{position:fixed;inset:0;background:#000e;display:flex;align-items:center;justify-content:center;z-index:9;padding:10px}.zoom img{max-width:100%;max-height:100%}
 @media (max-width:560px){body{font-size:19px}.card{padding:18px}h2{font-size:28px}td,th{padding:8px 4px}}
@@ -1322,13 +1330,16 @@ setInterval(()=>{{if(!document.hidden)location.reload()}},15*60*1000);
 const fmt=t=>new Date(t).toLocaleTimeString('en-US',{{hour:'numeric',minute:'2-digit',timeZone:'America/Los_Angeles'}});
 const TRIP={json.dumps(tdata or {})};
 const PD=[0,10,40,90],LD=[0,3,10,20];
+const AGAIN=["Back on the road. Stop #N. Denny swears that was the last one.","Stop #N logged. At this rate you'll arrive in time for New Year's.","Stop #N. The co-pilot has started keeping a tally. It's on the fridge when you get home.","Rolling again after stop #N. Denny, the truck has a bigger tank than you do. That's the problem.","Stop #N. Ritzville called; they're naming a stall after you.","And we're off again (stop #N). Nobody say the word 'coffee' for the next hour.","Stop #N. The semis you passed an hour ago just waved."];
 const hk=t=>{{const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'}}).formatToParts(new Date(t)).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day+'T'+p.hour}};
 const LVW=['','some slick spots','snow on the road','heavy snow or ice'];
-function retime(dir,t){{
+function retime(dir,segs){{
   const d=TRIP[dir];if(!d)return null;
-  let add=0;const why=[],etas=[],small={{min:0,at:[]}};const liveOn=d.live&&d.live.length;
-  d.stops.forEach(([k,name,m,kind])=>{{
-    const eta=t+(m+add)*6e4;etas.push(eta);
+  let add=0,base=0,mBase=0,why=[],small={{min:0,at:[]}};const etas=[];const liveOn=d.live&&d.live.length;
+  d.stops.forEach(([k,name,m,kind],i)=>{{
+    const sg=segs.filter(x=>x.from===i).pop();
+    if(sg||i===0){{const g=sg||segs[0];base=g.t;mBase=m;add=0;why=[];small={{min:0,at:[]}}}}
+    const eta=base+(m-mBase+add)*6e4;etas.push(eta);
     const isPass=kind==='pass';
     if(isPass&&liveOn&&eta-Date.now()<4*3600e3){{d.live.forEach(x=>{{add+=x.min;why.push('+'+x.min+' min: '+x.why+' (WSDOT, live)')}});return}}
     const lv=(TRIP.lv[k]||{{}})[hk(eta)]||0;
@@ -1339,26 +1350,32 @@ function retime(dir,t){{
   if(small.min)why.push('+'+small.min+' min: possible slick spots around '+small.at.join(', ')+' (forecast)');
   return {{etas,add,why,arrive:etas[etas.length-1]}};
 }}
+function loadLeft(){{let s=null;try{{s=JSON.parse(localStorage.getItem('xmasLeft')||'null')}}catch(e){{}}
+  if(!s)return null;if(!s.segs)s.segs=[{{t:s.t,from:0}}];if(Date.now()-s.segs[s.segs.length-1].t>16*3600e3){{localStorage.removeItem('xmasLeft');return null}}return s}}
 function applyLeft(){{
-  let s=null;try{{s=JSON.parse(localStorage.getItem('xmasLeft')||'null')}}catch(e){{}}
-  if(!s||Date.now()-s.t>16*3600e3){{localStorage.removeItem('xmasLeft');return}}
+  const s=loadLeft();if(!s)return;const last=s.segs[s.segs.length-1].t;
   const card=document.querySelector('.trip[data-dir="'+s.dir+'"]');if(!card)return;
-  const r=retime(s.dir,s.t);if(!r)return;
-  card.querySelector('.f-dep-l').textContent='You left at';card.querySelector('.f-dep').textContent=fmt(s.t);
-  const dm=Math.round((r.arrive-s.t)/6e4/15)*15;card.querySelector('.f-dur').textContent='about '+Math.floor(dm/60)+' hr '+(dm%60?dm%60+' min':'')+' now';
+  const r=retime(s.dir,s.segs);if(!r)return;
+  card.querySelector('.f-dep-l').textContent='You left at';card.querySelector('.f-dep').textContent=fmt(s.segs[0].t);
+  const dm=Math.round((r.arrive-s.segs[0].t)/6e4/15)*15;card.querySelector('.f-dur').textContent='about '+Math.floor(dm/60)+' hr '+(dm%60?dm%60+' min':'')+' now';
   card.querySelector('.f-arr').textContent='about '+fmt(r.arrive)+' (maybe '+fmt(r.arrive+30*6e4)+')';
   const m=card.querySelector('.left-msg');m.hidden=false;
   const list=r.why.length?'<ul class="plain adds">'+r.why.map(w=>'<li>'+w.replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</li>').join('')+'</ul>':'<p>No extra time needed for weather or road reports right now.</p>';
-  m.innerHTML='<b>Drive safe!</b> Times now count from '+fmt(s.t)+(r.add?', with <b>'+r.add+' extra minutes</b> for road conditions:':'.')+list+'<p class="muted">Updates every time this page refreshes (every 15 minutes) with the latest WSDOT reports. <a href="#" class="reset">Undo</a></p>';
+  const n=s.n||1;const hello=n<2?'<b>Drive safe!</b>':'<b>'+AGAIN[(n-2)%AGAIN.length].replace('#N','#'+(n-1))+'</b>';
+  m.innerHTML=hello+' Times ahead now count from '+fmt(last)+(r.add?', with <b>'+r.add+' extra minutes</b> for road conditions:':'.')+list+'<p class="muted">Updates every time this page refreshes (every 15 minutes) with the latest WSDOT reports. <a href="#" class="reset">Undo</a></p>';
   m.querySelector('.reset').onclick=e=>{{e.preventDefault();localStorage.removeItem('xmasLeft');location.reload()}};
   const pi=TRIP[s.dir].stops.findIndex(x=>x[3]==='pass');
-  card.querySelectorAll('.pass-eta').forEach(e=>e.textContent=fmt(pi>=0?r.etas[pi]:s.t+(+e.dataset.m)*6e4));
-  card.querySelector('.go-btn').textContent='Update: we’re leaving now';
+  card.querySelectorAll('.pass-eta').forEach(e=>e.textContent=fmt(r.etas[pi]));
+  card.querySelector('.go-btn').textContent=n<2?'Stopped? Tap when you’re back on the road':'Back on the road (again)';
   const ol=document.querySelector('.stops[data-dir="'+s.dir+'"]');
-  if(ol){{ol.querySelectorAll('.t').forEach((d,i)=>{{d.querySelector('.tt').textContent=fmt(r.etas[i]!==undefined?r.etas[i]:s.t+(+d.dataset.m)*6e4)}});
-    const sub=ol.closest('details').querySelector('.route-sub');if(sub)sub.textContent='Stop by stop, since you left at '+fmt(s.t);ol.closest('details').open=true;ol.querySelectorAll('.dark').forEach(x=>x.remove())}}
+  if(ol){{ol.querySelectorAll('.t').forEach((d,i)=>{{d.querySelector('.tt').textContent=fmt(r.etas[i])}});
+    const sub=ol.closest('details').querySelector('.route-sub');if(sub)sub.textContent='Stop by stop, since you left at '+fmt(s.segs[0].t);ol.closest('details').open=true;ol.querySelectorAll('.dark').forEach(x=>x.remove())}}
 }}
-document.querySelectorAll('.go-btn').forEach(b=>b.addEventListener('click',()=>{{localStorage.setItem('xmasLeft',JSON.stringify({{dir:b.dataset.dir,t:Date.now()}}));applyLeft();b.closest('.trip').scrollIntoView({{behavior:'smooth'}})}}));
+document.querySelectorAll('.go-btn').forEach(b=>b.addEventListener('click',()=>{{const now=Date.now();let o=loadLeft();
+  if(o&&o.dir===b.dataset.dir){{const r=retime(o.dir,o.segs);let from=r.etas.findIndex(e=>e>now-15*6e4);if(from<1)from=from<0?r.etas.length-1:1;
+    o.segs=o.segs.filter(x=>x.from<from);o.segs.push({{t:now,from}});o.n=(o.n||1)+1}}
+  else o={{dir:b.dataset.dir,segs:[{{t:now,from:0}}],n:1}};
+  localStorage.setItem('xmasLeft',JSON.stringify(o));applyLeft();b.closest('.trip').scrollIntoView({{behavior:'smooth'}})}}));
 applyLeft();
 </script>
 </body></html>"""
