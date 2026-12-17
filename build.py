@@ -765,9 +765,9 @@ def trip_card(plan, title, ens, alts, alt_plans):
   {"".join(f"<p>{l}</p>" for l in lines)}
   {"" if plan["timed"] else f'<p class="muted">This start time keeps the mountain pass in daylight. About 4 days before, on {esc((plan["day"] - dt.timedelta(days=4)).strftime("%A, %b %-d"))}, this page starts picking the best time to leave around the weather.</p>'}
   <p class="muted">Daylight: {fmt_time(plan["rise"])} to {fmt_time(plan["sett"])}.{dark_note}</p>
-  {spread}
+  {"" if early else spread}
   <p class="conf conf-{conf_k}"><b>How sure are we?</b> {esc(conf_txt)}</p>
-  {alt_html}
+  {"" if early else alt_html}
 </section>'''
 
 
