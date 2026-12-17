@@ -64,7 +64,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     concurrency:
-      group: build-next
+      group: build-next-${{ github.ref }}
       cancel-in-progress: true
     steps:
       - name: Stop when not live or after the trip

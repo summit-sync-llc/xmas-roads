@@ -640,6 +640,9 @@ SASS = {
          "Big storm. Nobody gets a trophy for crossing a closed pass, Denny. Stay put, eat pie.",
          "This is a \"text Ryan and stay another night\" kind of day. The co-pilot agrees. The co-pilot always agrees with this page."],
     ],
+    "early": ["Too early to call. Denny has already called it, of course, but we're waiting for the weather.",
+              "Early days. The forecast will flip-flop more than Denny on where to stop for lunch.",
+              "Nobody knows yet, including Denny, no matter what Denny says."],
     "back": [
         ["Easy trip home. Denny, try to make it past Spokane before the first \"I'm making good time\" announcement.",
          "Good roads home. You'll be back on the island before Denny finishes explaining the Long Bridge."],
@@ -723,6 +726,13 @@ def trip_card(plan, title, ens, alts, alt_plans):
     if worst and not (pass_row and worst[0] is pass_row and len(worst) == 1):
         names = ", ".join(dict.fromkeys(r["stop"][1].split(" (")[0] for r in worst[:3]))
         lines.append(f"Trickiest part of the drive: {esc(names)}.")
+    early = conf_k == "low"
+    if early:
+        status_html = '<span class="badge big" style="--c:#4b5563">Early look</span><p>' + esc(early_summary(ens, b)) + "</p>"
+        lines = [l for l in lines if "Chance of snow" in l]
+        alt_html = ""
+    else:
+        status_html = f'{badge(lv, True)}<p>{esc(LEVELS[lv][3])}</p>'
     lo = plan["base_min"] + 0
     hi = plan["base_min"] + plan["delay"] + 30
     arrive_hi = b["depart"] + dt.timedelta(minutes=hi)
@@ -745,8 +755,8 @@ def trip_card(plan, title, ens, alts, alt_plans):
     return f'''<section class="card trip lv{lv}">
   <p class="kicker">{esc(title)}</p>
   <h2>{esc(fmt_day(plan["day"]))}</h2>
-  <div class="status">{badge(lv, True)}<p>{esc(LEVELS[lv][3]) if conf_k != "low" else "Early look only. This is what the weather models show today, and it will change. Check back as the day gets closer."}</p></div>
-  {quip(sass(plan["direction"], lv))}
+  <div class="status">{status_html}</div>
+  {quip(sass("early") if early else sass(plan["direction"], lv))}
   <div class="facts">
     <div><span>{"Best time to leave" if plan["timed"] else "Suggested time to leave"}</span><b>{fmt_time(b["depart"])}</b></div>
     <div><span>Drive time with stops</span><b>{fmt_dur(lo)} to {fmt_dur(hi)}</b></div>
@@ -761,13 +771,32 @@ def trip_card(plan, title, ens, alts, alt_plans):
 </section>'''
 
 
+def early_summary(ens, best):
+    """Plain words for a day more than a week out, from the ensemble (not one model run)."""
+    pr = next((r for r in best["rows"] if r["stop"][0] == "snoqualmie"), None)
+    p = ens_prob(ens, "snoqualmie", pr["eta"]) if pr else None
+    if not p:
+        return "Too far out to say much yet. Check back in a few days."
+    pct = p[0]
+    if pct < 0.2:
+        w = "Most forecast runs show little or no snow falling on the pass while you cross. That can still change."
+    elif pct < 0.5:
+        w = "Some forecast runs show snow on the pass while you cross, most don't. Plan for winter driving, just in case."
+    else:
+        w = "Many forecast runs show snow on the pass while you cross. Plan for winter driving."
+    return w + " We'll show a road-by-road outlook starting a week before."
+
+
 def route_table(plan, title):
     if not plan:
         return ""
+    early = (plan["day"] - TODAY).days > 7
     rows = []
     for r in plan["best"]["rows"]:
         s, o = r["stop"], r["o"]
-        if o:
+        if o and early:
+            cell, temp = '', f'<span class="tp">about {round(o["temp"])}°F</span>'
+        elif o:
             cell = badge(o["level"]) + (f'<span class="why">{esc(", ".join(o["why"]))}</span>' if o["why"] else "")
             temp = f'<span class="tp">{round(o["temp"])}°F</span>'
         else:
@@ -779,6 +808,7 @@ def route_table(plan, title):
                     f'<div class="w"><b>{esc(s[1])}</b>{elev}<div class="rw">{cell}{temp}</div>{q}</div></li>')
     return f'''<details class="card route" {"open" if plan["direction"] == "go" else ""}>
 <summary><h3>{esc(title)}</h3><span class="muted">Stop by stop, if you leave at {fmt_time(plan["best"]["depart"])}</span></summary>
+{'<p class="muted">More than a week out, so this shows times and rough temperatures only. Road-by-road weather starts ' + esc((plan["day"] - dt.timedelta(days=7)).strftime("%A, %b %-d")) + '.</p>' if early else ''}
 <ol class="stops">{"".join(rows)}</ol>
 <p class="muted">Times include two short breaks and are our estimates. 🌙 means it will be dark.</p>
 </details>'''
@@ -795,19 +825,19 @@ def snow_section(ens, totals):
         windows = windows[1:] if NOW < dt.datetime.combine(GO_DAY, dt.time(17), PT) else windows[2:]
     if not ens:
         return '<section class="card"><h2>What the snow could look like</h2><p class="muted">The snow outlook did not load this time. It tries again every 30 minutes.</p></section>'
-    heads = "".join(f"<th>{esc(w[0])}</th>" for w in windows)
-    rows = []
+    blocks = []
     for k in SNOW_KEYS:
-        cells = []
-        for _, a, b, _ in windows:
+        items = []
+        for name, a, b, _ in windows:
             r = ens_window(ens, k, a, b) if b > NOW else None
             if not r:
-                cells.append('<td class="muted">too far out yet</td>')
+                items.append(f'<div class="sr"><span class="sl">{esc(name)}</span><span class="muted">too far out yet</span></div>')
                 continue
             word, _ = snow_words(r["mid"])
-            cells.append(f'<td><b class="in">{fmt_in(r["mid"])}"</b> <span class="sw">{esc(word)}</span>'
-                         f'<span class="rng">could be {fmt_in(r["lo"])} to {fmt_in(r["hi"])}"</span></td>')
-        rows.append(f"<tr><th>{esc(SNOW_LABELS[k])}</th>{''.join(cells)}</tr>")
+            rng = "probably none" if r["hi"] < 0.5 else f'could be {fmt_in(r["lo"])} to {fmt_in(r["hi"])}"'
+            items.append(f'<div class="sr"><span class="sl">{esc(name)}</span><span><b class="in">{fmt_in(r["mid"])}"</b> '
+                         f'<span class="sw">{esc(word)}</span><span class="rng">{rng}</span></span></div>')
+        blocks.append(f'<div class="sp"><h4>{esc(SNOW_LABELS[k])}</h4>{"".join(items)}</div>')
     scale = "".join(f"<li><b>{esc(w)}</b>: {esc(t)}</li>" for _, w, t in SNOW_WORDS)
     maps = ""
     sp = (totals or {}).get("sandpoint", {}).get("gfs_global")
@@ -823,7 +853,7 @@ often changes a lot from one run to the next. That's why this page uses {ens_cou
     return f'''<section class="card snow"><h2>What the snow could look like</h2>
 {quip(sass("snow"))}
 <p>Inches of new snow, from {ens_count(ens)} forecast runs. The big number is the middle of the pack. The range covers most of the runs.</p>
-<div class="tw"><table class="snowt"><thead><tr><th></th>{heads}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>
+<div class="sps">{"".join(blocks)}</div>
 <p class="muted">{" ".join(esc(w[0] + ": " + w[3]) for w in windows)}</p>
 <details><summary class="lnk">What do those amounts mean on the road?</summary><ul class="plain">{scale}</ul>
 <p class="muted">These are rules of thumb. I-90 gets plowed around the clock, so the road is usually in better shape than the snow totals suggest. Smaller roads like the Schweitzer road get plowed less often.</p></details>
@@ -957,6 +987,8 @@ ul.plain{padding-left:22px;margin:8px 0}ul.alerts{padding-left:22px}ul.alerts li
 .links a span{display:block;font-weight:500;color:var(--mut);font-size:16px}
 .nws{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}.nws p{font-size:18px}
 footer{color:var(--mut);font-size:15px;padding:10px 0 40px}footer a{color:#6d28d9}
+.sps{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}.sp{background:#f9fafb;border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.sr{display:flex;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding:8px 0}.sr:first-of-type{border-top:0}.sl{color:var(--mut);font-size:16px;flex:0 0 46%}.sr>span:last-child{text-align:right}
 .tw{overflow-x:auto}.snowt{font-size:17px}.snowt th{color:var(--ink);font-size:15px}.snowt tbody th{font-size:17px;text-align:left;padding-right:8px}
 .snowt td{min-width:120px}.in{font-size:24px}.sw{font-weight:700;color:var(--mut)}.rng{display:block;color:var(--mut);font-size:15px}
 .lnk{color:#6d28d9;font-weight:700;margin:6px 0}.maps{background:#f5f3ff;border-radius:14px;padding:4px 16px;margin-top:16px}
