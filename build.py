@@ -867,7 +867,7 @@ def trip_card(plan, title, ens, alts, alt_plans):
   {quip(sass("early") if early else sass(plan["direction"], lv))}
   <div class="facts">
     <div><span class="f-dep-l">{"Best time to leave" if plan["timed"] else "Suggested time to leave"}</span><b class="f-dep">{fmt_time(b["depart"])}</b></div>
-    <div><span>Drive time with stops</span><b>{fmt_dur(lo)} to {fmt_dur(hi)}</b></div>
+    <div><span>Drive time with stops</span><b class="f-dur">{fmt_dur(lo)} to {fmt_dur(hi)}</b></div>
     <div><span>Arrive {esc(where_to)}</span><b class="f-arr">{fmt_time(b["depart"] + dt.timedelta(minutes=lo))} to {fmt_time(arrive_hi)}</b></div>
   </div>
   {f'<button class="go-btn" type="button" data-dir="{plan["direction"]}">{esc(btn_label)}</button>' if -1 <= (plan["day"] - TODAY).days <= 1 else ""}
@@ -1169,14 +1169,70 @@ footer{color:var(--mut);font-size:15px;padding:10px 0 40px}footer a{color:#6d28d
 .hq{font-style:italic;color:#f9a8d4!important;font-size:19px!important}.rq{display:block;margin-top:6px;font-style:italic;color:#9d174d;font-size:16px}
 li.truck{background:#fee2e2;border-radius:8px;padding:6px 10px;list-style:none;margin-left:-22px;margin-top:6px}
 .go-btn{display:block;width:100%;margin:6px 0 14px;padding:18px;border:0;border-radius:16px;font:800 22px Manrope,sans-serif;color:#fff;background:linear-gradient(90deg,#8b5cf6,#ec4899);cursor:pointer;box-shadow:0 8px 24px -10px #ec4899}
-.go-btn:active{transform:scale(.98)}.left-msg{background:#dcfce7;border-radius:12px;padding:12px 14px;font-size:19px}.left-msg a{color:#166534;font-weight:700}
+.adds{margin:8px 0;font-size:17px}.adds li{margin:4px 0}.go-btn:active{transform:scale(.98)}.left-msg{background:#dcfce7;border-radius:12px;padding:12px 14px;font-size:19px}.left-msg a{color:#166534;font-weight:700}
 a.fuel{display:inline-block;margin-top:8px;margin-right:8px;padding:8px 12px;border-radius:10px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;font-weight:700;font-size:16px;text-decoration:none}
 .zoom{position:fixed;inset:0;background:#000e;display:flex;align-items:center;justify-content:center;z-index:9;padding:10px}.zoom img{max-width:100%;max-height:100%}
 @media (max-width:560px){body{font-size:19px}.card{padding:18px}h2{font-size:28px}td,th{padding:8px 4px}}
 """
 
 
-def render(go, back, go_alts, back_alts, ens, fc, alerts, ws, totals, cold=None):
+PASS_DELAY = [0, 10, 40, 90]   # minutes added at the pass for forecast level 0-3 (our rule of thumb)
+LEG_DELAY = [0, 3, 10, 20]     # minutes added at other stops
+
+
+def live_penalties(ws, direction):
+    """Extra minutes from what WSDOT is reporting right now, with plain-words reasons."""
+    out = []
+    want = "eastbound" if direction == "go" else "westbound"
+    for name, a in (ws.get("passes") or {}).items():
+        if "Snoqualmie" not in name:
+            continue
+        msg = ""
+        for i in ("1", "2"):
+            if (a.get("TravelDirection" + i) or "").lower() == want:
+                msg = (a.get("PublicMessage" + i) or "").lower()
+        if not msg:
+            msg = " ".join((a.get("PublicMessage1") or "", a.get("PublicMessage2") or "")).lower()
+        road = (a.get("RoadCondition") or "").lower()
+        if "closed" in msg:
+            out.append((90, "Snoqualmie Pass is closed right now. Closures often last an hour or two, so check WSDOT before you get there."))
+        elif "chains required" in msg or "10,000" in msg:
+            out.append((45, "Chains required on Snoqualmie right now. The dually has to chain up, crawl over the top, and take them off."))
+        elif "traction tires required" in msg:
+            out.append((25, "Traction tires required on Snoqualmie right now. Slow going over the top."))
+        elif "traction" in msg or any(w in road for w in ("snow", "ice", "slush")):
+            out.append((15, f"Snoqualmie Pass report right now: {a.get('RoadCondition') or 'winter conditions'}."))
+    closures = [x for x in (ws.get("alerts") or []) if x["closed"] and x["road"].replace("-", " ").upper() in ("I 90",)]
+    for x in closures[:2]:
+        out.append((30, "Closure on I-90: " + (x["head"][:140] + ("…" if len(x["head"]) > 140 else ""))))
+    return [dict(min=m, why=w) for m, w in out]
+
+
+def trip_data(models, go, back, ws):
+    """Data for the in-browser 'Leaving now' re-timing: stop offsets, hourly forecast level per stop, live WSDOT penalties."""
+    data = {"gen": int(NOW.timestamp() * 1000), "lv": {}}
+    for plan in (go, back):
+        if not plan:
+            continue
+        dep = plan["best"]["depart"]
+        data[plan["direction"]] = dict(
+            stops=[[r["stop"][0], r["stop"][1], int((r["eta"] - dep).total_seconds() // 60), r["stop"][7]] for r in plan["best"]["rows"]],
+            live=live_penalties(ws, plan["direction"]))
+    start = dt.datetime.combine(TODAY, dt.time(0), PT)
+    end = dt.datetime.combine(BACK_ALTS[-1], dt.time(23), PT)
+    for stop in I90:
+        lv = {}
+        t = start
+        while t <= end:
+            o = point_outlook(models.get(stop[0], {}), t, stop[7])
+            if o and o["level"]:
+                lv[t.strftime("%Y-%m-%dT%H")] = o["level"]
+            t += dt.timedelta(hours=1)
+        data["lv"][stop[0]] = lv
+    return data
+
+
+def render(go, back, go_alts, back_alts, ens, fc, alerts, ws, totals, cold=None, tdata=None):
     _USED.clear()
     truck_html = truck_section(cold)
     snow_html = snow_section(ens, totals)
@@ -1264,20 +1320,42 @@ document.querySelectorAll('.cams img').forEach(i=>i.addEventListener('click',()=
 setInterval(()=>{{if(!document.hidden)location.reload()}},15*60*1000);
 // "Leaving now": re-time the trip from the moment they tap. Saved on the phone so it survives the auto-refresh.
 const fmt=t=>new Date(t).toLocaleTimeString('en-US',{{hour:'numeric',minute:'2-digit',timeZone:'America/Los_Angeles'}});
+const TRIP={json.dumps(tdata or {})};
+const PD=[0,10,40,90],LD=[0,3,10,20];
+const hk=t=>{{const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'}}).formatToParts(new Date(t)).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day+'T'+p.hour}};
+const LVW=['','some slick spots','snow on the road','heavy snow or ice'];
+function retime(dir,t){{
+  const d=TRIP[dir];if(!d)return null;
+  let add=0;const why=[],etas=[],small={{min:0,at:[]}};const liveOn=d.live&&d.live.length;
+  d.stops.forEach(([k,name,m,kind])=>{{
+    const eta=t+(m+add)*6e4;etas.push(eta);
+    const isPass=kind==='pass';
+    if(isPass&&liveOn&&eta-Date.now()<4*3600e3){{d.live.forEach(x=>{{add+=x.min;why.push('+'+x.min+' min: '+x.why+' (WSDOT, live)')}});return}}
+    const lv=(TRIP.lv[k]||{{}})[hk(eta)]||0;
+    const extra=(isPass?PD:LD)[lv];
+    if(extra>=10){{add+=extra;why.push('+'+extra+' min: '+LVW[lv]+' expected at '+name.split(' (')[0]+' around '+fmt(eta)+' (forecast)')}}
+    else if(extra){{add+=extra;small.min+=extra;small.at.push(name.split(' (')[0].split(' and ')[0].replace('I-5 / I-405 through ',''))}}
+  }});
+  if(small.min)why.push('+'+small.min+' min: possible slick spots around '+small.at.join(', ')+' (forecast)');
+  return {{etas,add,why,arrive:etas[etas.length-1]}};
+}}
 function applyLeft(){{
   let s=null;try{{s=JSON.parse(localStorage.getItem('xmasLeft')||'null')}}catch(e){{}}
   if(!s||Date.now()-s.t>16*3600e3){{localStorage.removeItem('xmasLeft');return}}
   const card=document.querySelector('.trip[data-dir="'+s.dir+'"]');if(!card)return;
-  const lo=+card.dataset.lo,hi=+card.dataset.hi;
+  const r=retime(s.dir,s.t);if(!r)return;
   card.querySelector('.f-dep-l').textContent='You left at';card.querySelector('.f-dep').textContent=fmt(s.t);
-  card.querySelector('.f-arr').textContent=fmt(s.t+lo*6e4)+' to '+fmt(s.t+hi*6e4);
+  const dm=Math.round((r.arrive-s.t)/6e4/15)*15;card.querySelector('.f-dur').textContent='about '+Math.floor(dm/60)+' hr '+(dm%60?dm%60+' min':'')+' now';
+  card.querySelector('.f-arr').textContent='about '+fmt(r.arrive)+' (maybe '+fmt(r.arrive+30*6e4)+')';
   const m=card.querySelector('.left-msg');m.hidden=false;
-  m.innerHTML='<b>Drive safe!</b> Times below now count from '+fmt(s.t)+'. <a href="#" class="reset">Undo</a>';
+  const list=r.why.length?'<ul class="plain adds">'+r.why.map(w=>'<li>'+w.replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</li>').join('')+'</ul>':'<p>No extra time needed for weather or road reports right now.</p>';
+  m.innerHTML='<b>Drive safe!</b> Times now count from '+fmt(s.t)+(r.add?', with <b>'+r.add+' extra minutes</b> for road conditions:':'.')+list+'<p class="muted">Updates every time this page refreshes (every 15 minutes) with the latest WSDOT reports. <a href="#" class="reset">Undo</a></p>';
   m.querySelector('.reset').onclick=e=>{{e.preventDefault();localStorage.removeItem('xmasLeft');location.reload()}};
-  card.querySelectorAll('.pass-eta').forEach(e=>e.textContent=fmt(s.t+(+e.dataset.m)*6e4));
+  const pi=TRIP[s.dir].stops.findIndex(x=>x[3]==='pass');
+  card.querySelectorAll('.pass-eta').forEach(e=>e.textContent=fmt(pi>=0?r.etas[pi]:s.t+(+e.dataset.m)*6e4));
   card.querySelector('.go-btn').textContent='Update: we’re leaving now';
   const ol=document.querySelector('.stops[data-dir="'+s.dir+'"]');
-  if(ol){{ol.querySelectorAll('.t').forEach(d=>{{d.querySelector('.tt').textContent=fmt(s.t+(+d.dataset.m)*6e4)}});
+  if(ol){{ol.querySelectorAll('.t').forEach((d,i)=>{{d.querySelector('.tt').textContent=fmt(r.etas[i]!==undefined?r.etas[i]:s.t+(+d.dataset.m)*6e4)}});
     const sub=ol.closest('details').querySelector('.route-sub');if(sub)sub.textContent='Stop by stop, since you left at '+fmt(s.t);ol.closest('details').open=true;ol.querySelectorAll('.dark').forEach(x=>x.remove())}}
 }}
 document.querySelectorAll('.go-btn').forEach(b=>b.addEventListener('click',()=>{{localStorage.setItem('xmasLeft',JSON.stringify({{dir:b.dataset.dir,t:Date.now()}}));applyLeft();b.closest('.trip').scrollIntoView({{behavior:'smooth'}})}}));
@@ -1313,7 +1391,8 @@ def main():
         errors.append(f"Snow totals: {e}")
         totals = {}
     cold = coldest_night(models)
-    page = render(go, back, go_alts, back_alts, ens, fc, alerts, ws, totals, cold)
+    tdata = trip_data(models, go, back, ws)
+    page = render(go, back, go_alts, back_alts, ens, fc, alerts, ws, totals, cold, tdata)
     with open(os.path.join(OUT_DIR, "index.html"), "w") as f:
         f.write(page)
     summary = dict(updated=NOW.isoformat(), errors=errors,
