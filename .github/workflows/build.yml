@@ -1,0 +1,76 @@
+name: Build and deploy road trip page
+on:
+  schedule:
+    - cron: "5,35 * * * *"   # backup only: GitHub skips many scheduled runs. The "next" job below keeps the 30-min cadence.
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish to the live site (gh-pages)"
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+    paths: ["build.py", "static/**", ".github/workflows/**"]
+permissions:
+  contents: write   # publish the gh-pages branch
+  actions: write    # the "next" job dispatches the following run
+env:
+  # Flip to "true" once Ryan approves the preview. Until then runs build and upload a preview artifact only.
+  LIVE: "false"
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: build
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Build page
+        env:
+          OUT_DIR: ${{ github.workspace }}/site
+        run: |
+          mkdir -p site && cp static/* site/
+          python build.py
+      - uses: actions/upload-artifact@v4
+        with: { name: site, path: site, retention-days: 3 }
+      - name: Publish to gh-pages branch (one commit, history replaced each run)
+        if: ${{ env.LIVE == 'true' && (github.event_name != 'workflow_dispatch' || inputs.publish) }}
+        run: |
+          touch site/.nojekyll
+          echo "xmas.vexoapp.ai" > site/CNAME
+          cd site
+          git init -q -b gh-pages
+          git config user.name "roads-bot"
+          git config user.email "roads-bot@users.noreply.github.com"
+          git add -A && git commit -qm "Road page $(date -u +%FT%TZ)"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" gh-pages
+
+  # Self-scheduling every 30 min. Only while LIVE, and it stops by itself after the trip (Jan 1, 2027).
+  next:
+    needs: build
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    concurrency:
+      group: build-next
+      cancel-in-progress: true
+    steps:
+      - name: Stop when not live or after the trip
+        id: gate
+        run: |
+          if [ "$LIVE" != "true" ] || [ "$(date -u +%Y%m%d)" -ge 20270101 ]; then echo "go=no" >> "$GITHUB_OUTPUT"; else echo "go=yes" >> "$GITHUB_OUTPUT"; fi
+      - name: Wait for the next slot
+        if: steps.gate.outputs.go == 'yes'
+        run: |
+          now=$(date -u +%s); m=$(( (now / 60) % 60 ))
+          if [ $m -lt 5 ]; then t=5; elif [ $m -lt 35 ]; then t=35; else t=65; fi
+          wait=$(( (t - m) * 60 - now % 60 ))
+          [ $wait -lt 120 ] && wait=$(( wait + 1800 ))
+          echo "sleeping ${wait}s"; sleep $wait
+      - name: Dispatch the next build
+        if: steps.gate.outputs.go == 'yes'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh api -X POST "repos/${{ github.repository }}/actions/workflows/build.yml/dispatches" -f ref=main
