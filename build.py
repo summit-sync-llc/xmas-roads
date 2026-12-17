@@ -302,9 +302,10 @@ def point_outlook(models_for_point, when, kind):
         for w in r["why"]:
             if "wind" in w and any("wind" in x for x in reasons):
                 continue
-            w2 = w if same else "some forecasts show " + w
-            if w2 not in reasons:
-                reasons.append(w2)
+            if w not in reasons:
+                reasons.append(w)
+    if reasons and not same:
+        reasons = ["some forecasts show " + " or ".join(reasons[:2])]
     return dict(level=med, lo=lv[0], hi=lv[-1], n=len(per), models=sorted(per),
                 temp=statistics.mean(r["temp"] for r in per.values()),
                 snow=statistics.median(r["snow"] for r in per.values()), why=reasons[:2])
@@ -858,16 +859,19 @@ def trip_card(plan, title, ens, alts, alt_plans):
             cells.append(f'<li><span class="altday">{esc(d.strftime("%a %b %-d"))}</span> '
                          f'{badge(ap["overall"]) if ap else "<span class=muted>no forecast yet</span>"}</li>')
         alt_html = '<div class="alts"><p class="muted">If you can be flexible, the days around it look like this:</p><ul>' + "".join(cells) + "</ul></div>"
-    return f'''<section class="card trip lv{lv}">
+    btn_label = "We're leaving for Schweitzer now" if plan["direction"] == "go" else "We're heading home now"
+    return f'''<section class="card trip lv{lv}" data-dir="{plan["direction"]}" data-lo="{lo}" data-hi="{hi}">
   <p class="kicker">{esc(title)}</p>
   <h2>{esc(fmt_day(plan["day"]))}</h2>
   <div class="status">{status_html}</div>
   {quip(sass("early") if early else sass(plan["direction"], lv))}
   <div class="facts">
-    <div><span>{"Best time to leave" if plan["timed"] else "Suggested time to leave"}</span><b>{fmt_time(b["depart"])}</b></div>
+    <div><span class="f-dep-l">{"Best time to leave" if plan["timed"] else "Suggested time to leave"}</span><b class="f-dep">{fmt_time(b["depart"])}</b></div>
     <div><span>Drive time with stops</span><b>{fmt_dur(lo)} to {fmt_dur(hi)}</b></div>
-    <div><span>Arrive {esc(where_to)}</span><b>{fmt_time(b["depart"] + dt.timedelta(minutes=lo))} to {fmt_time(arrive_hi)}</b></div>
+    <div><span>Arrive {esc(where_to)}</span><b class="f-arr">{fmt_time(b["depart"] + dt.timedelta(minutes=lo))} to {fmt_time(arrive_hi)}</b></div>
   </div>
+  {f'<button class="go-btn" type="button" data-dir="{plan["direction"]}">{esc(btn_label)}</button>' if -1 <= (plan["day"] - TODAY).days <= 1 else ""}
+  <p class="left-msg" hidden></p>
   {"".join(f"<p>{l}</p>" for l in lines)}
   {"" if plan["timed"] else f'<p class="muted">This start time keeps the mountain pass in daylight. About 4 days before, on {esc((plan["day"] - dt.timedelta(days=4)).strftime("%A, %b %-d"))}, this page starts picking the best time to leave around the weather.</p>'}
   <p class="muted">Daylight: {fmt_time(plan["rise"])} to {fmt_time(plan["sett"])}.{dark_note}</p>
@@ -893,6 +897,9 @@ def early_summary(ens, best):
     return w + " We'll show a road-by-road outlook starting a week before."
 
 
+FUEL_STOPS = {"ritzville": ["Ritzville, WA"], "cda": ["Post Falls, ID", "Coeur d'Alene, ID"], "sandpoint": ["Sandpoint, ID"]}
+
+
 def route_table(plan, title):
     if not plan:
         return ""
@@ -911,12 +918,16 @@ def route_table(plan, title):
         elev = f' <span class="elev">{s[4]:,} ft</span>' if s[7] in ("pass", "mtn") else ""
         qk = s[0] + "_back" if plan["direction"] == "back" and s[0] + "_back" in SASS else s[0]
         q = f'<span class="rq">{esc(sass(qk))}</span>' if qk in SASS else ""
-        rows.append(f'<li class="k-{s[7]}"><div class="t">{fmt_time(r["eta"])}{dark}</div>'
-                    f'<div class="w"><b>{esc(s[1])}</b>{elev}<div class="rw">{cell}{temp}</div>{q}</div></li>')
+        mins = int((r["eta"] - plan["best"]["depart"]).total_seconds() // 60)
+        fuel = ""
+        if s[0] in FUEL_STOPS:
+            fuel = "".join(f'<a class="fuel" href="https://www.gasbuddy.com/home?search={urllib.parse.quote(t)}&fuel=4" target="_blank" rel="noopener">⛽ Diesel prices in {esc(t.split(",")[0])}</a>' for t in FUEL_STOPS[s[0]])
+        rows.append(f'<li class="k-{s[7]}"><div class="t" data-m="{mins}"><span class="tt">{fmt_time(r["eta"])}</span>{dark}</div>'
+                    f'<div class="w"><b>{esc(s[1])}</b>{elev}<div class="rw">{cell}{temp}</div>{q}{fuel}</div></li>')
     return f'''<details class="card route" {"open" if plan["direction"] == "go" else ""}>
-<summary><h3>{esc(title)}</h3><span class="muted">Stop by stop, if you leave at {fmt_time(plan["best"]["depart"])}</span></summary>
+<summary><h3>{esc(title)}</h3><span class="muted route-sub">Stop by stop, if you leave at {fmt_time(plan["best"]["depart"])}</span></summary>
 {'<p class="muted">More than a week out, so this shows times and rough temperatures only. Road-by-road weather starts ' + esc((plan["day"] - dt.timedelta(days=7)).strftime("%A, %b %-d")) + '.</p>' if early else ''}
-<ol class="stops">{"".join(rows)}</ol>
+<ol class="stops" data-dir="{plan["direction"]}">{"".join(rows)}</ol>
 <p class="muted">Times include two short breaks and are our estimates. 🌙 means it will be dark.</p>
 </details>'''
 
@@ -1002,12 +1013,12 @@ def truck_section(cold):
             w = "Cold. Winter-blend diesel should be fine, but add anti-gel to be safe and plug in if you can."
         else:
             w = "Not too bad for diesel. Still worth a bottle of anti-gel in the truck."
-        cold_html = f'<p class="note"><b>Coldest night up at Schweitzer:</b> about {t}°F ({esc(when)}, early look). {esc(w)}</p>'
+        cold_html = f'<p class="note"><b>Coldest night up at Schweitzer:</b> about {t}°F ({esc(when)}{", early look" if (GO_DAY - TODAY).days > 7 else ""}). {esc(w)}</p>'
     return f'''<section class="card"><h2>Denny's truck: the 2004.5 Ram dually</h2>
 {quip(sass("truck"))}
 <h3>Chains: the rules are different for this truck</h3>
 <ul class="plain">
-<li>A Ram 3500 dually is rated over 10,000 lbs. <b>Check the sticker in the driver's door jamb</b> (it says GVWR). If it's over 10,000, these rules apply.</li>
+<li>Most Ram 3500 duallys are rated over 10,000 lbs. <b>Check the sticker in the driver's door jamb</b> (it says GVWR). If it's over 10,000, these rules apply.</li>
 <li>From Nov 1 to Apr 1, trucks over 10,000 lbs <b>must carry chains</b> on I-90 from North Bend to Ellensburg, plus at least two extra chains in case one breaks.</li>
 <li>The all-wheel-drive exception doesn't apply. When WSDOT says “chains required,” the dually chains up, 4x4 or not.</li>
 <li>With one drive axle, chain <b>one tire on each side of the rear axle</b>. On duals that's usually the outside tire. Practice once at home. It's a lot easier in the driveway than in the dark at the chain-up area.</li>
@@ -1157,6 +1168,9 @@ footer{color:var(--mut);font-size:15px;padding:10px 0 40px}footer a{color:#6d28d
 .quip{background:#fdf2f8;border-left:5px solid #ec4899;border-radius:10px;padding:10px 14px;font-style:italic;color:#831843;margin:10px 0 14px}
 .hq{font-style:italic;color:#f9a8d4!important;font-size:19px!important}.rq{display:block;margin-top:6px;font-style:italic;color:#9d174d;font-size:16px}
 li.truck{background:#fee2e2;border-radius:8px;padding:6px 10px;list-style:none;margin-left:-22px;margin-top:6px}
+.go-btn{display:block;width:100%;margin:6px 0 14px;padding:18px;border:0;border-radius:16px;font:800 22px Manrope,sans-serif;color:#fff;background:linear-gradient(90deg,#8b5cf6,#ec4899);cursor:pointer;box-shadow:0 8px 24px -10px #ec4899}
+.go-btn:active{transform:scale(.98)}.left-msg{background:#dcfce7;border-radius:12px;padding:12px 14px;font-size:19px}.left-msg a{color:#166534;font-weight:700}
+a.fuel{display:inline-block;margin-top:8px;margin-right:8px;padding:8px 12px;border-radius:10px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;font-weight:700;font-size:16px;text-decoration:none}
 .zoom{position:fixed;inset:0;background:#000e;display:flex;align-items:center;justify-content:center;z-index:9;padding:10px}.zoom img{max-width:100%;max-height:100%}
 @media (max-width:560px){body{font-size:19px}.card{padding:18px}h2{font-size:28px}td,th{padding:8px 4px}}
 """
@@ -1248,6 +1262,25 @@ def render(go, back, go_alts, back_alts, ens, fc, alerts, ws, totals, cold=None)
 <script>
 document.querySelectorAll('.cams img').forEach(i=>i.addEventListener('click',()=>{{const z=document.createElement('div');z.className='zoom';z.innerHTML='<img src="'+i.src+'">';z.onclick=()=>z.remove();document.body.appendChild(z);}}));
 setInterval(()=>{{if(!document.hidden)location.reload()}},15*60*1000);
+// "Leaving now": re-time the trip from the moment they tap. Saved on the phone so it survives the auto-refresh.
+const fmt=t=>new Date(t).toLocaleTimeString('en-US',{{hour:'numeric',minute:'2-digit',timeZone:'America/Los_Angeles'}});
+function applyLeft(){{
+  let s=null;try{{s=JSON.parse(localStorage.getItem('xmasLeft')||'null')}}catch(e){{}}
+  if(!s||Date.now()-s.t>16*3600e3){{localStorage.removeItem('xmasLeft');return}}
+  const card=document.querySelector('.trip[data-dir="'+s.dir+'"]');if(!card)return;
+  const lo=+card.dataset.lo,hi=+card.dataset.hi;
+  card.querySelector('.f-dep-l').textContent='You left at';card.querySelector('.f-dep').textContent=fmt(s.t);
+  card.querySelector('.f-arr').textContent=fmt(s.t+lo*6e4)+' to '+fmt(s.t+hi*6e4);
+  const m=card.querySelector('.left-msg');m.hidden=false;
+  m.innerHTML='<b>Drive safe!</b> Times below now count from '+fmt(s.t)+'. <a href="#" class="reset">Undo</a>';
+  m.querySelector('.reset').onclick=e=>{{e.preventDefault();localStorage.removeItem('xmasLeft');location.reload()}};
+  card.querySelector('.go-btn').textContent='Update: we’re leaving now';
+  const ol=document.querySelector('.stops[data-dir="'+s.dir+'"]');
+  if(ol){{ol.querySelectorAll('.t').forEach(d=>{{d.querySelector('.tt').textContent=fmt(s.t+(+d.dataset.m)*6e4)}});
+    const sub=ol.closest('details').querySelector('.route-sub');if(sub)sub.textContent='Stop by stop, since you left at '+fmt(s.t);ol.closest('details').open=true;ol.querySelectorAll('.dark').forEach(x=>x.remove())}}
+}}
+document.querySelectorAll('.go-btn').forEach(b=>b.addEventListener('click',()=>{{localStorage.setItem('xmasLeft',JSON.stringify({{dir:b.dataset.dir,t:Date.now()}}));applyLeft();b.closest('.trip').scrollIntoView({{behavior:'smooth'}})}}));
+applyLeft();
 </script>
 </body></html>"""
 
