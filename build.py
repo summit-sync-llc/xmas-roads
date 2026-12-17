@@ -10,6 +10,7 @@ import html
 import json
 import math
 import os
+import re
 import statistics
 import sys
 import time
@@ -430,13 +431,43 @@ CAMS = [  # (search text in CameraTitle, label)
 ROAD_WORDS = ["I-90", "I 90", "090", "US 2", "US-2", "002", "SR 20", "SR-20", "020", "I-5", "005", "I-405", "405"]
 
 
+SKIP_WORDS = ("North Cascades", "Sherman", "Loup Loup", "Wauconda", "Okanogan", "Tonasket", "Cayuse", "Chinook", "Newport",
+              "Rest Area", "rest area", "RV dump")
+NIGHT_WORK = ("Construction", "Maintenance")
+
+
+def mileposts(text):
+    return [float(m) for m in re.findall(r"(?:MP|[Mm]ilepost)s?\s*(\d+(?:\.\d+)?)", text)]
+
+
+def on_route(road, head, cat, pri):
+    """Keep only alerts on the roads they will actually drive, and only ones that matter to a daytime driver."""
+    if any(w in head for w in SKIP_WORDS) or cat == "Rest Area":
+        return False
+    norm = road.replace("-", " ").upper()
+    if norm in ("I 90", "I90"):
+        return cat == "Road Report" or cat not in NIGHT_WORK or pri <= 2
+    if norm in ("SR 20",):
+        mp = mileposts(head)
+        return (not mp or min(mp) < 65) and cat != "Road Report"
+    if norm in ("I 5", "I 405"):
+        lo, hi = (180, 232) if norm == "I 5" else (11, 31)
+        mp = mileposts(head)
+        if not mp or not any(lo <= m <= hi for m in mp):
+            return False
+        return cat not in NIGHT_WORK or pri <= 2
+    if norm in ("US 2",):
+        return cat == "Road Report" and "Spokane" not in head
+    return False
+
+
 def arc_query(layer, where="1=1", fields="*"):
     q = dict(where=where, outFields=fields, returnGeometry="false", f="json")
     return get_json(f"{ARC}/{layer}/query?" + urllib.parse.urlencode(q))
 
 
 def fetch_wsdot():
-    out = dict(passes={}, cams=[], alerts=[])
+    out = dict(passes={}, cams=[], alerts=[], reports=[])
     if os.environ.get("OFFLINE_WSDOT"):
         return out
     try:
@@ -474,19 +505,20 @@ def fetch_wsdot():
                 rows.append(f["attributes"])
         if rows:
             log("WSDOT alert sample:", json.dumps(rows[0])[:400])
-        keep, seen = [], set()
+        keep, reports, seen = [], [], set()
         for a in rows:
-            road = str(a.get("Road") or "")
-            head = a.get("HeadlineMessage") or ""
-            if head in seen:
-                continue
-            on_route = any(w in road for w in ROAD_WORDS) or any(w in head for w in ("I-90", "US 2", "SR 20", "Snoqualmie", "Stevens", "Deception"))
-            if not on_route:
+            road = str(a.get("Road") or "").strip()
+            head = re.sub(r"<[^>]+>", " ", a.get("HeadlineMessage") or "").strip()
+            cat = a.get("EventCategoryDescription") or ""
+            pri = a.get("EventPriorityID") or 9
+            if not head or head in seen:
                 continue
             seen.add(head)
-            keep.append(dict(road=road, head=head, closed=bool(a.get("RoadClosedFlag")),
-                             cat=a.get("EventCategoryDescription") or "", pri=a.get("EventPriorityID") or 9,
-                             when=a.get("LastModifiedDate")))
+            if not on_route(road, head, cat, pri):
+                continue
+            item = dict(road=road, head=head, closed=bool(a.get("RoadClosedFlag")), cat=cat, pri=pri)
+            (reports if cat == "Road Report" else keep).append(item)
+        out["reports"] = reports[:8]
         keep.sort(key=lambda a: (not a["closed"], a["pri"]))
         for a in keep:
             log("ALERT", a["road"], "|", a["closed"], a["pri"], "|", a["cat"], "|", a["head"][:150])
@@ -665,6 +697,11 @@ def live_section(ws, nws_alerts):
             tag = '<b class="closed">CLOSED</b> ' if a["closed"] else ""
             li.append(f"<li>{tag}{esc(a['head'])}</li>")
         parts.append('<h3>Road alerts on our route</h3><ul class="alerts">' + "".join(li) + "</ul>")
+    else:
+        parts.append('<p class="ok">No WSDOT alerts on the route right now.</p>')
+    if ws.get("reports"):
+        li = "".join(f"<li>{esc(a['head'])}</li>" for a in ws["reports"])
+        parts.append('<h3>Road reports, eastern Washington</h3><ul class="alerts">' + li + "</ul>")
     if ws["cams"]:
         cams = "".join(f'<figure><img loading="lazy" src="{esc(c["url"])}?t={int(time.time())}" alt="{esc(c["title"])}" '
                        f'onerror="this.closest(\'figure\').remove()"><figcaption>{esc(c["title"])}</figcaption></figure>' for c in ws["cams"])
