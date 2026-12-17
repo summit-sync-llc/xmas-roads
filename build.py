@@ -695,7 +695,8 @@ def live_section(ws, nws_alerts):
         li = []
         for a in ws["alerts"]:
             tag = '<b class="closed">CLOSED</b> ' if a["closed"] else ""
-            li.append(f"<li>{tag}{esc(a['head'])}</li>")
+            txt = a["head"] if len(a["head"]) <= 230 else a["head"][:a["head"].rfind(" ", 0, 220)] + " …"
+            li.append(f"<li>{tag}{esc(txt)}</li>")
         parts.append('<h3>Road alerts on our route</h3><ul class="alerts">' + "".join(li) + "</ul>")
     else:
         parts.append('<p class="ok">No WSDOT alerts on the route right now.</p>')
