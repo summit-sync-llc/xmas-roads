@@ -52,18 +52,10 @@ I90 = [
     ("sandpoint", "Sandpoint (Long Bridge)", 48.26, -116.55, 2100, 438, 448, "town"),
     ("schweitzer", "Schweitzer Mountain Road (up to the village)", 48.3676, -116.623, 4700, 449, 475, "mtn"),
 ]
-# Backup route over Stevens Pass (US-2). Joins I-90 again at Spokane.
-US2 = [
-    ("everett2", "Everett (turn east on US-2)", 47.96, -122.2, 100, 57, 65, "town"),
-    ("stevens", "Stevens Pass (top)", 47.746, -121.086, 4061, 130, 165, "pass"),
-    ("leavenworth", "Leavenworth", 47.596, -120.661, 1170, 165, 200, "town"),
-    ("waterville", "Waterville Plateau (US-2)", 47.65, -120.07, 2600, 215, 255, "high"),
-    ("davenport", "Davenport", 47.654, -118.15, 2450, 315, 345, "high"),
-]
 TOTAL_MIN = I90[-1][6]
 TOTAL_MILES = I90[-1][5]
 STOP_MIN = 45  # gas, lunch, stretch: added to every trip estimate
-PASS_KEYS = {"snoqualmie", "stevens"}
+PASS_KEYS = {"snoqualmie"}
 
 MODELS = ["ecmwf_ifs025", "gfs_global", "gem_global", "icon_global"]
 MODEL_NAMES = {"ecmwf_ifs025": "European", "gfs_global": "American", "gem_global": "Canadian", "icon_global": "German"}
@@ -102,7 +94,7 @@ def esc(s):
 # ---------------------------------------------------------------------------------------------
 # Weather models
 # ---------------------------------------------------------------------------------------------
-POINTS = I90 + US2
+POINTS = I90
 
 
 def fetch_models():
@@ -138,15 +130,19 @@ def fetch_models():
     return out
 
 
+SNOW_KEYS = ["snoqualmie", "ryegrass", "spokane", "sandpoint", "schweitzer"]
+SNOW_LABELS = {"snoqualmie": "Snoqualmie Pass", "ryegrass": "Ellensburg to Vantage", "spokane": "Spokane",
+               "sandpoint": "Sandpoint (town)", "schweitzer": "Schweitzer village"}
+
+
 def fetch_ensemble():
-    """Snow probabilities at the two passes and Schweitzer road. {key: {member_id: {iso_hour: snow_in}}}"""
-    keys = ["snoqualmie", "stevens", "schweitzer", "ryegrass"]
-    pts = [p for p in POINTS if p[0] in keys]
+    """Ensemble members (European 51 + American 31): {key: {member: {iso_hour: snow_in}}}"""
+    pts = [p for p in POINTS if p[0] in SNOW_KEYS]
     q = dict(latitude=",".join(str(p[2]) for p in pts), longitude=",".join(str(p[3]) for p in pts),
              elevation=",".join(str(round(p[4] * 0.3048)) for p in pts),
-             hourly="snowfall,temperature_2m", models="gfs025,ecmwf_ifs025", timezone="America/Los_Angeles",
-             start_date=max(GO_ALTS[0], TODAY).isoformat(), end_date=min(BACK_ALTS[-1], TODAY + dt.timedelta(days=14)).isoformat(),
-             precipitation_unit="inch", temperature_unit="fahrenheit")
+             hourly="snowfall", models="ecmwf_ifs025,gfs05", timezone="America/Los_Angeles",
+             start_date=TODAY.isoformat(), end_date=min(BACK_ALTS[-1], TODAY + dt.timedelta(days=14)).isoformat(),
+             precipitation_unit="inch")
     data = get_json("https://ensemble-api.open-meteo.com/v1/ensemble?" + urllib.parse.urlencode(q))
     if isinstance(data, dict):
         data = [data]
@@ -162,6 +158,74 @@ def fetch_ensemble():
                 members[k] = s
         out[p[0]] = members
     return out
+
+
+def fetch_totals():
+    """Deterministic American (GFS) and European totals from now: water and snow. Used to explain online snow maps."""
+    pts = [p for p in POINTS if p[0] in SNOW_KEYS]
+    q = dict(latitude=",".join(str(p[2]) for p in pts), longitude=",".join(str(p[3]) for p in pts),
+             elevation=",".join(str(round(p[4] * 0.3048)) for p in pts),
+             hourly="snowfall,precipitation", models="gfs_global,ecmwf_ifs025", timezone="America/Los_Angeles",
+             start_date=TODAY.isoformat(), end_date=min(BACK_ALTS[-1], TODAY + dt.timedelta(days=15)).isoformat(),
+             precipitation_unit="inch")
+    data = get_json("https://api.open-meteo.com/v1/forecast?" + urllib.parse.urlencode(q))
+    if isinstance(data, dict):
+        data = [data]
+    now_k = NOW.strftime("%Y-%m-%dT%H:00")
+    end_k = dt.datetime.combine(BACK_DAY, dt.time(18)).strftime("%Y-%m-%dT%H:00")
+    out = {}
+    for p, loc in zip(pts, data):
+        h = loc["hourly"]
+        r = {}
+        for m in ("gfs_global", "ecmwf_ifs025"):
+            sn = h.get(f"snowfall_{m}") or []
+            pr = h.get(f"precipitation_{m}") or []
+            pairs = [(t, a, b) for t, a, b in zip(h["time"], sn, pr) if now_k <= t <= end_k]
+            if pairs and pairs[-1][0] >= end_k[:10]:
+                r[m] = dict(snow=sum(a or 0 for _, a, _ in pairs), water=sum(b or 0 for _, _, b in pairs))
+        out[p[0]] = r
+    return out
+
+
+def ens_window(ens, key, start, end):
+    """Low / typical / high (10th, 50th, 90th percentile) snow in inches between two datetimes."""
+    mem = ens.get(key) or {}
+    ks = []
+    t = start.replace(minute=0, second=0, microsecond=0)
+    while t < end:
+        ks.append(t.strftime("%Y-%m-%dT%H:00"))
+        t += dt.timedelta(hours=1)
+    tots = []
+    for series in mem.values():
+        if ks and ks[-1] in series and ks[0] in series:
+            tots.append(sum(series.get(k) or 0 for k in ks))
+    if len(tots) < 10:
+        return None
+    tots.sort()
+    q = lambda f: tots[min(len(tots) - 1, int(f * len(tots)))]
+    return dict(lo=q(0.1), mid=q(0.5), hi=q(0.9), n=len(tots))
+
+
+SNOW_WORDS = [
+    (0.5, "little or none", "Roads wet or dry."),
+    (2, "light", "A dusting to a couple of inches. Plows keep up on I-90, some slush."),
+    (5, "moderate", "Snowy patches on the road and slower traffic, often 35 to 45 mph."),
+    (10, "heavy", "Snow-covered road likely. Traction tires or chains likely on the pass."),
+    (999, "very heavy", "Delays likely, and the pass may close for a while."),
+]
+
+
+def snow_words(x):
+    for lim, word, txt in SNOW_WORDS:
+        if x < lim:
+            return word, txt
+    return SNOW_WORDS[-1][1:]
+
+
+def fmt_in(x):
+    if x < 0.5:
+        return "0"
+    return f"{x:.0f}" if x >= 3 else f"{x:.1f}".rstrip("0").rstrip(".")
 
 
 # ---------------------------------------------------------------------------------------------
@@ -264,9 +328,6 @@ def sun_times(day, lat=47.4, lon=-119.5):
 def route_for(direction, via="I90"):
     """Ordered stops with minutes from departure. direction 'go' (north Whidbey->Schweitzer) or 'back'."""
     stops = list(I90)
-    if via == "US2":
-        stops = [s for s in I90 if s[0] in ("deception", "burlington")] + US2 + \
-                [s for s in I90 if s[0] in ("spokane", "cda", "sandpoint", "schweitzer")]
     if direction == "go":
         return [(s, s[6]) for s in stops]
     total = stops[-1][6]
@@ -375,7 +436,7 @@ def confidence(day):
 # NWS: plain-language forecasts and warnings
 # ---------------------------------------------------------------------------------------------
 NWS_POINTS = [("snoqualmie", "Snoqualmie Pass"), ("ryegrass", "Ellensburg to Vantage"), ("spokane", "Spokane"),
-              ("sandpoint", "Sandpoint"), ("schweitzer", "Schweitzer"), ("stevens", "Stevens Pass"),
+              ("sandpoint", "Sandpoint"), ("schweitzer", "Schweitzer"),
               ("burlington", "Skagit Valley"), ("everett", "Everett and Bellevue"), ("moseslake", "Moses Lake")]
 
 
@@ -419,14 +480,30 @@ def nws_for_day(periods, day):
 # WSDOT live data (public ArcGIS layers, no key)
 # ---------------------------------------------------------------------------------------------
 ARC = "https://data.wsdot.wa.gov/arcgis/rest/services/TravelInformation"
-CAMS = [  # (search text in CameraTitle, label)
-    ("Snoqualmie Summit", "Snoqualmie Pass, top"),
-    ("Hyak", "Snoqualmie Pass, east side (Hyak)"),
-    ("Easton", "Easton (east of the pass)"),
-    ("Ryegrass", "Ryegrass Summit"),
-    ("Vantage", "Vantage Bridge"),
-    ("Stevens Pass", "Stevens Pass, top"),
-    ("Deception Pass", "Deception Pass"),
+# Cameras in driving order, Snoqualmie Pass to Sandpoint. (group, exact WSDOT CameraTitle)
+WSDOT_CAMS = [
+    ("Snoqualmie Pass", "I-90 at MP 52: Snoqualmie Summit"),
+    ("Snoqualmie Pass", "I-90 at MP 53.4: East Snoqualmie Summit"),
+    ("Snoqualmie Pass", "I-90 at MP 55.1: Hyak"),
+    ("East of the pass", "I-90 at MP 70.6: Easton"),
+    ("East of the pass", "I-90 at MP 84.6: Cle Elum"),
+    ("East of the pass", "I-90 at MP 92.1: Elk Heights"),
+    ("Ellensburg to the Columbia River", "I-90 at MP 107.5: Ellensburg"),
+    ("Ellensburg to the Columbia River", "I-90 at MP 125.8: Ryegrass Summit"),
+    ("Ellensburg to the Columbia River", "I-90 at MP 138: Vantage Br. (View East)"),
+    ("Moses Lake to Spokane", "I-90 at MP 189: Warden Exit"),
+    ("Moses Lake to Spokane", "I-90 at MP 220: US 395 Interchange @ Ritzville (1)"),
+    ("Moses Lake to Spokane", "I-90 at MP 257.9: Tyler Interchange (1)"),
+    ("Moses Lake to Spokane", "I-90 at MP 281.3: Division #1"),
+    ("Moses Lake to Spokane", "I-90 at MP 296: Liberty Lake (1)"),
+]
+# Idaho 511 public camera images (https://511.idaho.gov/map/Cctv/<id>), Post Falls to Sandpoint.
+IDAHO_CAMS = [
+    ("Idaho: Coeur d'Alene to Sandpoint", "I-90 Post Falls (Railroad Bridge)", 545),
+    ("Idaho: Coeur d'Alene to Sandpoint", "US-95 at I-90, Coeur d'Alene", 1236),
+    ("Idaho: Coeur d'Alene to Sandpoint", "US-95 at Garwood", 1240),
+    ("Idaho: Coeur d'Alene to Sandpoint", "US-95 Granite Hill", 561),
+    ("Idaho: Coeur d'Alene to Sandpoint", "US-95 Sandpoint", 574),
 ]
 ROAD_WORDS = ["I-90", "I 90", "090", "US 2", "US-2", "002", "SR 20", "SR-20", "020", "I-5", "005", "I-405", "405"]
 
@@ -474,25 +551,28 @@ def fetch_wsdot():
         d = arc_query("TravelInfoMtPassReports/FeatureServer/0")
         for f in d.get("features", []):
             a = f["attributes"]
-            if any(n in (a.get("PassName") or "") for n in ("Snoqualmie", "Stevens")):
+            if any(n in (a.get("PassName") or "") for n in ("Snoqualmie",)):
                 out["passes"][a["PassName"]] = a
         log("WSDOT passes:", list(out["passes"]))
     except Exception as e:  # noqa: BLE001
         errors.append(f"WSDOT passes: {e}")
     try:
-        seen = set()
-        for text, label in CAMS:
-            safe = text.replace("'", "''")
-            d = arc_query("TravelInfoCamerasWeather/FeatureServer/0", where=f"CameraTitle LIKE '%{safe}%'")
-            for f in d.get("features", [])[:2]:
-                a = f["attributes"]
-                url = a.get("ImageURL")
-                if url and url not in seen:
-                    seen.add(url)
-                    out["cams"].append(dict(title=a.get("CameraTitle"), label=label, url=url.replace("http://", "https://")))
-        log("WSDOT cams:", len(out["cams"]))
+        titles = ",".join("'" + t.replace("'", "''") + "'" for _, t in WSDOT_CAMS)
+        d = arc_query("TravelInfoCamerasWeather/FeatureServer/0", where=f"CameraTitle IN ({titles})")
+        by = {}
+        for f in d.get("features", []):
+            a = f["attributes"]
+            if a.get("ImageURL"):
+                by.setdefault(a["CameraTitle"], a["ImageURL"].replace("http://", "https://"))
+        for group, t in WSDOT_CAMS:
+            if t in by:
+                label = re.sub(r"^I-90 at MP [\d.]+:\s*", "", t).replace(" (1)", "").replace("Br.", "Bridge")
+                out["cams"].append(dict(group=group, title=f"I-90 {label}", url=by[t]))
+        log("WSDOT cams:", len(out["cams"]), "of", len(WSDOT_CAMS))
     except Exception as e:  # noqa: BLE001
         errors.append(f"WSDOT cameras: {e}")
+    for group, label, cid in IDAHO_CAMS:
+        out["cams"].append(dict(group=group, title=label, url=f"https://511.idaho.gov/map/Cctv/{cid}"))
     try:
         rows = []
         for layer in ("TravelInfoRoadAlerts/FeatureServer/2", "TravelInfoRoadAlerts/FeatureServer/0", "TravelInfoRoadAlerts/FeatureServer/1"):
@@ -637,23 +717,55 @@ def route_table(plan, title):
 </details>'''
 
 
-def stevens_note(go_us2, go_i90, back_us2, back_i90):
-    def cmp(a, b):
-        if not a or not b:
-            return None
-        return a["overall"] - b["overall"]
-    out = []
-    for lbl, a, b in (("Going", go_us2, go_i90), ("Coming home", back_us2, back_i90)):
-        c = cmp(a, b)
-        if c is None:
-            continue
-        if c < 0:
-            out.append(f"<li><b>{lbl}:</b> Stevens Pass looks <b>better</b> than Snoqualmie that day {badge(a['overall'])}. Worth a look closer to the date.</li>")
-        elif c == 0:
-            out.append(f"<li><b>{lbl}:</b> about the same as Snoqualmie {badge(a['overall'])}. Stick with I-90.</li>")
-        else:
-            out.append(f"<li><b>{lbl}:</b> worse than Snoqualmie {badge(a['overall'])}. Stick with I-90.</li>")
-    return "<ul class=plain>" + "".join(out) + "</ul>" if out else ""
+def snow_section(ens, totals):
+    go_start = dt.datetime.combine(GO_DAY, dt.time(5), PT)
+    windows = [
+        ("Now until Sunday morning", max(NOW, NOW), go_start, "Snow that falls before you leave. This is what you will see piled along the road."),
+        ("While you drive Sunday", go_start, dt.datetime.combine(GO_DAY, dt.time(17), PT), "Snow falling during the drive, 5 AM to 5 PM."),
+        ("While you drive Wednesday", dt.datetime.combine(BACK_DAY, dt.time(6), PT), dt.datetime.combine(BACK_DAY, dt.time(18), PT), "Snow falling during the drive home, 6 AM to 6 PM."),
+    ]
+    if NOW >= go_start:
+        windows = windows[1:] if NOW < dt.datetime.combine(GO_DAY, dt.time(17), PT) else windows[2:]
+    if not ens:
+        return '<section class="card"><h2>What the snow could look like</h2><p class="muted">The snow outlook did not load this time. It tries again every 30 minutes.</p></section>'
+    heads = "".join(f"<th>{esc(w[0])}</th>" for w in windows)
+    rows = []
+    for k in SNOW_KEYS:
+        cells = []
+        for _, a, b, _ in windows:
+            r = ens_window(ens, k, a, b) if b > NOW else None
+            if not r:
+                cells.append('<td class="muted">too far out yet</td>')
+                continue
+            word, _ = snow_words(r["mid"])
+            cells.append(f'<td><b class="in">{fmt_in(r["mid"])}"</b> <span class="sw">{esc(word)}</span>'
+                         f'<span class="rng">could be {fmt_in(r["lo"])} to {fmt_in(r["hi"])}"</span></td>')
+        rows.append(f"<tr><th>{esc(SNOW_LABELS[k])}</th>{''.join(cells)}</tr>")
+    scale = "".join(f"<li><b>{esc(w)}</b>: {esc(t)}</li>" for _, w, t in SNOW_WORDS)
+    maps = ""
+    sp = (totals or {}).get("sandpoint", {}).get("gfs_global")
+    sw = (totals or {}).get("schweitzer", {}).get("gfs_global")
+    if sp and sp["water"] >= 0.5:
+        maps = f'''<div class="maps"><h3>Why snow maps online can look scary</h3>
+<p>You may see long-range maps showing 30 to 40 inches or more around Sandpoint. Those maps usually take every drop of water a model
+forecasts and count it as snow, at 10 inches of snow per inch of water. Right now the American model has about <b>{sp["water"]:.1f} inches of water</b>
+falling on Sandpoint between now and Dec 30. Counted that way, that's about <b>{sp["water"] * 10:.0f} inches</b>.</p>
+<p>But at lake level a lot of that falls as rain or wet snow that settles and melts. The same model expects about <b>{fmt_in(sp["snow"])} inches</b>
+of actual snow in town{f", and about <b>{fmt_in(sw['snow'])} inches</b> up at Schweitzer village" if sw else ""}. Also, any single model run 10 or more days out
+often changes a lot from one run to the next. That's why this page uses {ens_count(ens)} runs and shows a range.</p></div>'''
+    return f'''<section class="card snow"><h2>What the snow could look like</h2>
+<p>Inches of new snow, from {ens_count(ens)} forecast runs. The big number is the middle of the pack. The range covers most of the runs.</p>
+<div class="tw"><table class="snowt"><thead><tr><th></th>{heads}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>
+<p class="muted">{" ".join(esc(w[0] + ": " + w[3]) for w in windows)}</p>
+<details><summary class="lnk">What do those amounts mean on the road?</summary><ul class="plain">{scale}</ul>
+<p class="muted">These are rules of thumb. I-90 gets plowed around the clock, so the road is usually in better shape than the snow totals suggest. Smaller roads like the Schweitzer road get plowed less often.</p></details>
+{maps}
+</section>'''
+
+
+def ens_count(ens):
+    n = max((len(v) for v in ens.values()), default=0)
+    return n if n else "many"
 
 
 def live_section(ws, nws_alerts):
@@ -704,9 +816,16 @@ def live_section(ws, nws_alerts):
         li = "".join(f"<li>{esc(a['head'])}</li>" for a in ws["reports"])
         parts.append('<h3>Road reports, eastern Washington</h3><ul class="alerts">' + li + "</ul>")
     if ws["cams"]:
-        cams = "".join(f'<figure><img loading="lazy" src="{esc(c["url"])}?t={int(time.time())}" alt="{esc(c["title"])}" '
-                       f'onerror="this.closest(\'figure\').remove()"><figcaption>{esc(c["title"])}</figcaption></figure>' for c in ws["cams"])
-        parts.append('<h3>Road cameras</h3><p class="muted">Live pictures from WSDOT. Tap one to see it bigger.</p><div class="cams">' + cams + "</div>")
+        stamp = int(time.time())
+        groups = {}
+        for c in ws["cams"]:
+            groups.setdefault(c["group"], []).append(c)
+        html_g = []
+        for g, cs in groups.items():
+            figs = "".join(f'<figure><img loading="lazy" src="{esc(c["url"])}?t={stamp}" alt="{esc(c["title"])}" '
+                           f'onerror="this.closest(\'figure\').remove()"><figcaption>{esc(c["title"])}</figcaption></figure>' for c in cs)
+            html_g.append(f'<h4 class="camg">{esc(g)}</h4><div class="cams">{figs}</div>')
+        parts.append('<h3>Road cameras, Snoqualmie Pass to Sandpoint</h3><p class="muted">Live pictures from WSDOT and Idaho 511, in the order you drive. Tap one to see it bigger.</p>' + "".join(html_g))
     return "\n".join(parts)
 
 
@@ -764,18 +883,22 @@ ul.plain{padding-left:22px;margin:8px 0}ul.alerts{padding-left:22px}ul.alerts li
 .alert{border-radius:12px;padding:12px 14px;margin:8px 0;background:#fef3c7}.alert.warn{background:#fee2e2}.alert summary{font-size:19px}.alert p{font-size:17px}
 .ok{background:#dcfce7;border-radius:12px;padding:12px 14px;font-weight:700}
 .cams{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}.cams figure{margin:0}.cams img{width:100%;border-radius:12px;display:block;background:#e5e7eb;min-height:120px;cursor:zoom-in}
-.cams figcaption{font-size:15px;color:var(--mut);margin-top:4px}
+.camg{margin:18px 0 8px;font-size:19px}.cams figcaption{font-size:15px;color:var(--mut);margin-top:4px}
 .signs dt{font-weight:800;margin-top:12px}.signs dd{margin:2px 0 0 0}
 .check li{margin:6px 0}.links a{display:block;padding:14px 16px;margin:8px 0;border-radius:12px;background:#f5f3ff;color:#4c1d95;font-weight:700;text-decoration:none;border:1px solid #ddd6fe}
 .links a span{display:block;font-weight:500;color:var(--mut);font-size:16px}
 .nws{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}.nws p{font-size:18px}
 footer{color:var(--mut);font-size:15px;padding:10px 0 40px}footer a{color:#6d28d9}
+.tw{overflow-x:auto}.snowt{font-size:17px}.snowt th{color:var(--ink);font-size:15px}.snowt tbody th{font-size:17px;text-align:left;padding-right:8px}
+.snowt td{min-width:120px}.in{font-size:24px}.sw{font-weight:700;color:var(--mut)}.rng{display:block;color:var(--mut);font-size:15px}
+.lnk{color:#6d28d9;font-weight:700;margin:6px 0}.maps{background:#f5f3ff;border-radius:14px;padding:4px 16px;margin-top:16px}
 .zoom{position:fixed;inset:0;background:#000e;display:flex;align-items:center;justify-content:center;z-index:9;padding:10px}.zoom img{max-width:100%;max-height:100%}
 @media (max-width:560px){body{font-size:19px}.card{padding:18px}h2{font-size:28px}td,th{padding:8px 4px}}
 """
 
 
-def render(go, back, go_alts, back_alts, go_us2, back_us2, ens, fc, alerts, ws):
+def render(go, back, go_alts, back_alts, ens, fc, alerts, ws, totals):
+    snow_html = snow_section(ens, totals)
     days_to = (GO_DAY - TODAY).days
     if days_to > 1:
         count = f"{days_to} days to go"
@@ -804,7 +927,6 @@ def render(go, back, go_alts, back_alts, go_us2, back_us2, ens, fc, alerts, ws):
 </ul>"""
     links = """<div class="links">
 <a href="https://wsdot.com/travel/real-time/mountainpasses/snoqualmie" target="_blank" rel="noopener">Snoqualmie Pass report and cameras<span>WSDOT, updated through the day</span></a>
-<a href="https://wsdot.com/travel/real-time/mountainpasses/stevens" target="_blank" rel="noopener">Stevens Pass report and cameras<span>WSDOT, backup route</span></a>
 <a href="https://511.idaho.gov/" target="_blank" rel="noopener">Idaho roads (US-95 to Sandpoint)<span>Idaho 511 map, cameras and alerts</span></a>
 <a href="tel:511">Call 511<span>Road reports by phone, in Washington and in Idaho</span></a>
 </div>"""
@@ -843,10 +965,7 @@ def render(go, back, go_alts, back_alts, go_us2, back_us2, ens, fc, alerts, ws):
 {nws_go}
 {nws_back}
 {"" if live_first else live_html}
-<section class="card"><h2>Backup route: Stevens Pass (US-2)</h2>
-<p>If Snoqualmie is closed for a long time, US-2 over Stevens Pass is the other way across. It is higher (4,061 ft vs 3,022 ft), it is two lanes most of the way, and the stretch past Wenatchee is open farm country where snow blows across the road. <b>We only suggest it if WSDOT says I-90 will be closed for many hours.</b></p>
-{stevens_note(go_us2, go, back_us2, back)}
-</section>
+{snow_html}
 <section class="card"><h2>What the road signs mean</h2>{signs}</section>
 <section class="card"><h2>Before you leave</h2>{check}</section>
 <section class="card"><h2>Helpful links</h2>{links}</section>
@@ -884,9 +1003,12 @@ def main():
     back = plan_trip(models, BACK_DAY, "back")
     go_alts = [plan_trip(models, d, "go") for d in GO_ALTS]
     back_alts = [plan_trip(models, d, "back") for d in BACK_ALTS]
-    go_us2 = plan_trip(models, GO_DAY, "go", via="US2")
-    back_us2 = plan_trip(models, BACK_DAY, "back", via="US2")
-    page = render(go, back, go_alts, back_alts, go_us2, back_us2, ens, fc, alerts, ws)
+    try:
+        totals = fetch_totals()
+    except Exception as e:  # noqa: BLE001
+        errors.append(f"Snow totals: {e}")
+        totals = {}
+    page = render(go, back, go_alts, back_alts, ens, fc, alerts, ws, totals)
     with open(os.path.join(OUT_DIR, "index.html"), "w") as f:
         f.write(page)
     summary = dict(updated=NOW.isoformat(), errors=errors,

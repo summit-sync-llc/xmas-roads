@@ -37,7 +37,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: site, path: site, retention-days: 3 }
       - name: Push preview to the "preview" branch (not served anywhere)
-        if: ${{ env.LIVE != 'true' }}
+        if: ${{ env.LIVE != 'true' || (github.event_name == 'workflow_dispatch' && !inputs.publish) }}
         run: |
           rm -rf /tmp/pv && cp -r site /tmp/pv && cd /tmp/pv
           git init -q -b preview
@@ -46,7 +46,7 @@ jobs:
           git add -A && git commit -qm "Preview $(date -u +%FT%TZ)"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" preview
       - name: Publish to gh-pages branch (one commit, history replaced each run)
-        if: ${{ env.LIVE == 'true' && (github.event_name != 'workflow_dispatch' || inputs.publish) }}
+        if: ${{ env.LIVE == 'true' && github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.publish) }}
         run: |
           touch site/.nojekyll
           echo "xmas.vexoapp.ai" > site/CNAME
@@ -70,7 +70,7 @@ jobs:
       - name: Stop when not live or after the trip
         id: gate
         run: |
-          if [ "$LIVE" != "true" ] || [ "$(date -u +%Y%m%d)" -ge 20270101 ]; then echo "go=no" >> "$GITHUB_OUTPUT"; else echo "go=yes" >> "$GITHUB_OUTPUT"; fi
+          if [ "$LIVE" != "true" ] || [ "$GITHUB_REF" != "refs/heads/main" ] || [ "$(date -u +%Y%m%d)" -ge 20270101 ]; then echo "go=no" >> "$GITHUB_OUTPUT"; else echo "go=yes" >> "$GITHUB_OUTPUT"; fi
       - name: Wait for the next slot
         if: steps.gate.outputs.go == 'yes'
         run: |
