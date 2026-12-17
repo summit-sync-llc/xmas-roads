@@ -629,11 +629,21 @@ SASS = {
         "The co-pilot has final say on all driving decisions. Reviewed by our legal team (also the co-pilot).",
         "Four hundred fifty miles, two states, one man who refuses to use the cupholders correctly.",
         "Warning: this page contains facts. Denny's stories about this drive may differ.",
-        "Updated every 30 minutes, which is still less often than Denny checks the gas gauge.",
+        "Updated every 30 minutes, which is still less often than Denny checks the fuel gauge.",
         "Like a Christmas card, but with mountain passes and gentle mockery.",
         "Every road report Denny will pretend he already knew.",
         "Made by the family tech department, which Denny still calls 'the computer guy.'",
         "If found, please return Denny to Schweitzer. He'll be the one explaining the route to a stranger.",
+    ],
+    "truck": [
+        "Denny's bringing the dually. Somebody warn the Schweitzer parking crew; it takes up two spots and three opinions.",
+        "A one-ton truck with two-ton opinions. Drive it like the snow doesn't care how much it weighs. Because it doesn't.",
+        "That Cummins will wake up the whole village at 6 AM. Denny calls it a 'gentle idle.'",
+        "Four wheels on the back is not four-wheel drive, Denny. We checked.",
+        "The dually is heavy, which helps it go. It also helps it keep going when you want it to stop. Leave room.",
+        "Fun fact: Denny's truck is old enough to have its own Christmas list. It wants an anti-gel additive.",
+        "The 2004.5 Ram: the half-year that Denny will explain to you, in full, at the first stop.",
+        "Chains for a dually are a two-person job. Denny will say it's a one-person job. The co-pilot will be holding the flashlight anyway.",
     ],
     "early": [
         "Too early to call. Denny already called it, of course, but we're waiting on actual weather.",
@@ -711,27 +721,27 @@ SASS = {
                  "Windy stretch to the Columbia River. Both hands on the wheel, Denny. Yes, both.",
                  "Ryegrass. The wind out here could move a minivan. Denny is not lighter than a minivan, but slow down anyway.",
                  "Vantage Bridge ahead. Great view of the river. The co-pilot can enjoy it. Denny can enjoy the lane lines."],
-    "ritzville": ["Ritzville, the family's official pit stop. Fill up one tank, empty the other. Just don't fill the gas tank too full, Denny. Idaho gas is cheaper.",
+    "ritzville": ["Ritzville, the family's official pit stop. Fill up one tank, empty the other. Just don't fill the diesel tank too full, Denny. Idaho diesel is cheaper.",
                   "Ritzville: the most important bathroom in Eastern Washington. Empty one tank, top off the other just enough to reach Idaho.",
                   "Ritzville, the family's official stop. Denny, put in just enough to get out of Washington (keep it over half a tank, it's winter), then fill up in Idaho, where the gas tax doesn't need its own zip code.",
-                  "Ritzville. Bathroom, stretch, and the bare minimum of Washington gas. Save the real fill-up for Idaho.",
+                  "Ritzville. Bathroom, stretch, and the bare minimum of Washington diesel. Save the real fill-up for Idaho.",
                   "Ritzville. Washington wants a little more for every gallon. Give it a little less. Top off in Post Falls and keep the change for huckleberry pie.",
-                  "The sacred Ritzville stop. Same bathroom, same snacks, same speech from Denny about gas prices. Tradition."],
+                  "The sacred Ritzville stop. Same bathroom, same snacks, same speech from Denny about diesel prices. Tradition."],
     "ritzville_back": ["Ritzville, homeward. Same deal as before: empty one tank. The other one you already filled in Idaho. Right, Denny?",
-                       "Ritzville again. You filled up in Idaho, right Denny? Right? Good. Wave at the Washington gas prices on your way past.",
+                       "Ritzville again. You filled up in Idaho, right Denny? Right? Good. Wave at the Washington diesel prices on your way past.",
                        "Ritzville on the way home. If you filled up in Idaho like we told you, this is a bathroom stop only.",
                        "Ritzville, homeward edition. Stretch your legs. Denny can stretch the truth about how fast you made it."],
     "spokane": ["Spokane. Bathroom and stretch. Denny's 'we don't need to stop' has been overruled in advance.",
                 "Spokane. Almost to Idaho. Denny, your bladder is not a time-saving device.",
                 "Spokane. Traffic picks up here. Denny, merging is a team sport, not a contest."],
     "spokane_back": ["Spokane, heading west. Big city traffic, small patience. Let 'em in, Denny.",
-                     "Back through Spokane. Time to put the Idaho gas to good use."],
-    "cda": ["Welcome to Idaho, Denny. Cheaper gas, lower taxes, and nobody charges you 8 cents for a paper bag.",
+                     "Back through Spokane. Time to put the Idaho diesel to good use."],
+    "cda": ["Welcome to Idaho, Denny. Cheaper diesel, lower taxes, and nobody charges you 8 cents for a paper bag.",
             "You're in Idaho now. Breathe in. That's the smell of nobody asking you to fill out a form.",
-            "Idaho! Fill the tank here. Same gas, fewer of Olympia's fingerprints on the receipt.",
+            "Idaho! Fill the tank here. Same diesel, fewer of Olympia's fingerprints on the receipt.",
             "Coeur d'Alene. Turn north on US-95. Denny, that's north. The way the snow is."],
     "cda_back": ["Last stop in Idaho. Fill the tank and grab the snacks. Washington starts charging extra for both in about ten miles.",
-                 "Say goodbye to Idaho. From the state line on, every gallon comes with a little donation to Olympia.",
+                 "Say goodbye to Idaho. From the state line on, every gallon of diesel comes with a little donation to Olympia.",
                  "Leaving Idaho. Fill up now, Denny. Your wallet will thank you in Ritzville."],
     "sandpoint": ["The Long Bridge. Two miles of lake. Denny will tell you how long it is. It's two miles.",
                   "Sandpoint! Almost there. Denny, the road up the mountain is twisty, so no need to rush.",
@@ -750,7 +760,7 @@ SASS = {
              "Remember: the snow on the roadside is a postcard. The snow on the road is a warning.",
              "If these numbers go up, the drive gets slower. If Denny says otherwise, the numbers win."],
     "check": ["Yes, Denny, the snacks count as an emergency kit. No, not if you eat them by Everett.",
-              "Denny: the gas light is not a suggestion of how far you can make it.",
+              "Denny: the low fuel light is not a suggestion of how far you can make it.",
               "Pack the chains where you can reach them, not under every present in the car, Denny.",
               "Charge the phones. The 'I'll charge it in the car' plan has never once worked, Denny.",
               "Bring a real ice scraper, Denny. A credit card is not an ice scraper. We've all seen you try."],
@@ -963,6 +973,56 @@ def ens_count(ens):
     return n if n else "many"
 
 
+def coldest_night(models):
+    """Coldest hour at Schweitzer village while the truck is parked there (Dec 27 evening to Dec 30 morning), averaged over models."""
+    per = models.get("schweitzer", {})
+    if not per:
+        return None
+    start = dt.datetime.combine(GO_DAY, dt.time(16)).strftime("%Y-%m-%dT%H:00")
+    end = dt.datetime.combine(BACK_DAY, dt.time(9)).strftime("%Y-%m-%dT%H:00")
+    hours = {}
+    for series in per.values():
+        for k, w in series.items():
+            if start <= k <= end:
+                hours.setdefault(k, []).append(w["t"])
+    if len(hours) < 24:
+        return None
+    k, v = min(hours.items(), key=lambda kv: statistics.mean(kv[1]))
+    return dict(temp=statistics.mean(v), when=dt.datetime.fromisoformat(k), n=len(per))
+
+
+def truck_section(cold):
+    cold_html = ""
+    if cold:
+        t = round(cold["temp"])
+        when = cold["when"].strftime("%A night") if cold["when"].hour >= 12 else (cold["when"] - dt.timedelta(days=1)).strftime("%A night")
+        if t <= 10:
+            w = "That's cold enough to gel diesel. Use the anti-gel additive and plug in the block heater if there's an outlet."
+        elif t <= 20:
+            w = "Cold. Winter-blend diesel should be fine, but add anti-gel to be safe and plug in if you can."
+        else:
+            w = "Not too bad for diesel. Still worth a bottle of anti-gel in the truck."
+        cold_html = f'<p class="note"><b>Coldest night up at Schweitzer:</b> about {t}°F ({esc(when)}, early look). {esc(w)}</p>'
+    return f'''<section class="card"><h2>Denny's truck: the 2004.5 Ram dually</h2>
+{quip(sass("truck"))}
+<h3>Chains: the rules are different for this truck</h3>
+<ul class="plain">
+<li>A Ram 3500 dually is rated over 10,000 lbs. <b>Check the sticker in the driver's door jamb</b> (it says GVWR). If it's over 10,000, these rules apply.</li>
+<li>From Nov 1 to Apr 1, trucks over 10,000 lbs <b>must carry chains</b> on I-90 from North Bend to Ellensburg, plus at least two extra chains in case one breaks.</li>
+<li>The all-wheel-drive exception doesn't apply. When WSDOT says “chains required,” the dually chains up, 4x4 or not.</li>
+<li>With one drive axle, chain <b>one tire on each side of the rear axle</b>. On duals that's usually the outside tire. Practice once at home. It's a lot easier in the driveway than in the dark at the chain-up area.</li>
+</ul>
+<h3>Diesel in the cold</h3>
+<ul class="plain">
+<li>Fill up in Post Falls, Coeur d'Alene or Sandpoint. Stations in cold areas usually sell a winter blend in December, which resists gelling better.</li>
+<li>Bring a bottle of anti-gel additive and add it at fill-up, before the fuel gets cold, not after.</li>
+<li>Plug in the block heater overnight if there's an outlet. On cold mornings, wait for the “wait to start” light to go out before cranking, and give it a few minutes to warm up before heading down the hill.</li>
+</ul>
+{cold_html}
+<p class="muted">Rules from WSDOT and WAC 204-24-050. The rule for trucks this size requires carrying chains, so check the truck's actual GVWR.</p>
+</section>'''
+
+
 def live_section(ws, nws_alerts):
     parts = []
     if nws_alerts:
@@ -992,6 +1052,11 @@ def live_section(ws, nws_alerts):
                 d, m = a.get("TravelDirection" + i), a.get("PublicMessage" + i)
                 if m:
                     msgs.append(f"<li><b>{esc(d or '')}:</b> {esc(m)}</li>")
+            joined = " ".join((a.get("PublicMessage1") or "", a.get("PublicMessage2") or "")).lower()
+            if "chains required" in joined or "10,000" in joined:
+                msgs.append('<li class="truck"><b>For Denny\'s truck: chains required.</b> The all-wheel-drive exception doesn\'t apply to trucks over 10,000 lbs.</li>')
+            elif "traction tires required" in joined:
+                msgs.append('<li class="truck"><b>For Denny\'s truck:</b> traction tires required, and chains must be in the truck.</li>')
             cards.append(f'''<div class="pass"><h4>{esc(name)} <span class="elev">{esc(a.get("Elevation") or "")} ft</span></h4>
 <p><b>Road:</b> {esc(a.get("RoadCondition") or "no report")}</p><p><b>Weather:</b> {esc(a.get("Weather") or "no report")}</p>
 <ul class="plain">{"".join(msgs)}</ul></div>''')
@@ -1091,13 +1156,15 @@ footer{color:var(--mut);font-size:15px;padding:10px 0 40px}footer a{color:#6d28d
 .lnk{color:#6d28d9;font-weight:700;margin:6px 0}.maps{background:#f5f3ff;border-radius:14px;padding:4px 16px;margin-top:16px}
 .quip{background:#fdf2f8;border-left:5px solid #ec4899;border-radius:10px;padding:10px 14px;font-style:italic;color:#831843;margin:10px 0 14px}
 .hq{font-style:italic;color:#f9a8d4!important;font-size:19px!important}.rq{display:block;margin-top:6px;font-style:italic;color:#9d174d;font-size:16px}
+li.truck{background:#fee2e2;border-radius:8px;padding:6px 10px;list-style:none;margin-left:-22px;margin-top:6px}
 .zoom{position:fixed;inset:0;background:#000e;display:flex;align-items:center;justify-content:center;z-index:9;padding:10px}.zoom img{max-width:100%;max-height:100%}
 @media (max-width:560px){body{font-size:19px}.card{padding:18px}h2{font-size:28px}td,th{padding:8px 4px}}
 """
 
 
-def render(go, back, go_alts, back_alts, ens, fc, alerts, ws, totals):
+def render(go, back, go_alts, back_alts, ens, fc, alerts, ws, totals, cold=None):
     _USED.clear()
+    truck_html = truck_section(cold)
     snow_html = snow_section(ens, totals)
     days_to = (GO_DAY - TODAY).days
     if days_to > 1:
@@ -1114,13 +1181,14 @@ def render(go, back, go_alts, back_alts, ens, fc, alerts, ws, totals):
     signs = """<dl class="signs">
 <dt>“Traction tires advised”</dt><dd>Snow or ice on the road. Slow down. Good all-season or winter tires are fine.</dd>
 <dt>“Traction tires required”</dt><dd>You need tires marked for snow (M+S or a mountain snowflake), or put chains on.</dd>
-<dt>“Chains required, except all-wheel drive”</dt><dd>Two-wheel-drive cars must put chains on. All-wheel drive cars may skip them if they have snow-rated tires, but must still carry chains.</dd>
+<dt>“Chains required, except all-wheel drive”</dt><dd>Two-wheel-drive cars must put chains on. All-wheel drive cars may skip them if they have snow-rated tires, but must still carry chains. <b>This exception does not apply to Denny's truck</b>: it is over 10,000 lbs, so when this sign is up, the dually chains up, 4x4 or not.</dd>
+<dt>“Chains required, vehicles over 10,000 lbs”</dt><dd>This one is aimed at big trucks and RVs, and it means Denny's dually too, even when regular cars don't need chains.</dd>
 <dt>“Pass closed”</dt><dd>Usually for avalanche control or crashes, often for an hour or two. Wait it out at a town below the pass (North Bend or Cle Elum on I-90). Do not try another road around it.</dd>
 </dl>"""
     check = """<ul class="check">
-<li>Gas: going east, stop in Ritzville and keep it over half full, then fill up in Post Falls or Coeur d'Alene, Idaho, where gas is usually cheaper. Coming home, fill up in Idaho before you cross back. Never let it get below half a tank in winter.</li>
+<li>Diesel: going east, stop in Ritzville and keep it over half full, then fill up in Post Falls or Coeur d'Alene, Idaho, where the fuel tax is lower. Coming home, fill up in Idaho before you cross back. Never let it get below half a tank in winter.</li>
 <li>Pack warm coats, gloves, blankets, water, snacks, a phone charger and any medicines in the car itself, not the trunk.</li>
-<li>Carry chains (or cables) and practice putting them on once at home. Snoqualmie has chain-up areas on both sides.</li>
+<li>Carry real tire chains that fit the truck's tires (metal cross chains, not plastic), plus spares, and practice putting them on once at home. Snoqualmie has chain-up areas on both sides.</li>
 <li>Check this page and call 511 the night before and the morning you leave.</li>
 <li>Tell family when you leave and text from Spokane.</li>
 <li>If it is snowing hard or a pass is closed, it is perfectly fine to wait a few hours or stay an extra night.</li>
@@ -1167,6 +1235,7 @@ def render(go, back, go_alts, back_alts, ens, fc, alerts, ws, totals):
 {nws_back}
 {"" if live_first else live_html}
 {snow_html}
+{truck_html}
 <section class="card"><h2>What the road signs mean</h2>{signs}</section>
 <section class="card"><h2>Before you leave</h2>{quip(sass("check"))}{check}</section>
 <section class="card"><h2>Helpful links</h2>{links}</section>
@@ -1209,7 +1278,8 @@ def main():
     except Exception as e:  # noqa: BLE001
         errors.append(f"Snow totals: {e}")
         totals = {}
-    page = render(go, back, go_alts, back_alts, ens, fc, alerts, ws, totals)
+    cold = coldest_night(models)
+    page = render(go, back, go_alts, back_alts, ens, fc, alerts, ws, totals, cold)
     with open(os.path.join(OUT_DIR, "index.html"), "w") as f:
         f.write(page)
     summary = dict(updated=NOW.isoformat(), errors=errors,
