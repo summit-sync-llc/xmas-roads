@@ -820,7 +820,7 @@ def trip_card(plan, title, ens, alts, alt_plans):
         snow_txt = ""
         if o["snow"] >= 0.1:
             snow_txt = f", with about {o['snow']:.1f} inches of new snow falling around then" if o["snow"] < 3 else ", with heavy snow falling"
-        lines.append(f'You would reach <b>{esc(pass_row["stop"][1].replace(" (top)", ""))}</b> around <b>{fmt_time(pass_row["eta"])}</b>. '
+        lines.append(f'You would reach <b>{esc(pass_row["stop"][1].replace(" (top)", ""))}</b> around <b class="pass-eta" data-m="{int((pass_row["eta"] - b["depart"]).total_seconds() // 60)}">{fmt_time(pass_row["eta"])}</b>. '
                      f'Expect about <b>{round(o["temp"])}°F</b>{snow_txt}.')
         if o["why"]:
             lines.append("What to watch for there: " + esc(", ".join(o["why"])) + ".")
@@ -1274,6 +1274,7 @@ function applyLeft(){{
   const m=card.querySelector('.left-msg');m.hidden=false;
   m.innerHTML='<b>Drive safe!</b> Times below now count from '+fmt(s.t)+'. <a href="#" class="reset">Undo</a>';
   m.querySelector('.reset').onclick=e=>{{e.preventDefault();localStorage.removeItem('xmasLeft');location.reload()}};
+  card.querySelectorAll('.pass-eta').forEach(e=>e.textContent=fmt(s.t+(+e.dataset.m)*6e4));
   card.querySelector('.go-btn').textContent='Update: we’re leaving now';
   const ol=document.querySelector('.stops[data-dir="'+s.dir+'"]');
   if(ol){{ol.querySelectorAll('.t').forEach(d=>{{d.querySelector('.tt').textContent=fmt(s.t+(+d.dataset.m)*6e4)}});
