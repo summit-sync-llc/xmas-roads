@@ -657,6 +657,11 @@ SASS = {
                    "Top of the pass. It's all downhill from here, which Denny will say every single time."],
     "ryegrass": ["Wind turbine country. If the car feels like it's dancing, slow down. That's not Denny's driving. This time.",
                  "Windy stretch to the Columbia River. Both hands on the wheel, Denny. Yes, both."],
+    "ritzville": ["Ritzville, the family's official stop. Denny, put in just enough to get out of Washington (keep it over half a tank, it's winter), then fill up in Idaho, where the gas tax doesn't need its own zip code.",
+                  "Ritzville. Bathroom, stretch, and the bare minimum of Washington gas. Save the fill-up for Idaho, where they don't charge you extra for the scenery.",
+                  "Ritzville. Washington wants a little more for every gallon. Give it a little less. Top off in Post Falls, Idaho, and keep the change for huckleberry pie."],
+    "ritzville_back": ["Ritzville again. You filled up in Idaho, right Denny? Right? Good. Wave at the Washington gas prices on your way past.",
+                       "Ritzville on the way home. If you filled up in Idaho like we told you, this is a bathroom stop only."],
     "spokane": ["Spokane. Gas, bathroom, stretch. Denny's \"we don't need to stop\" has been overruled in advance.",
                 "Halfway-ish point in spirit. Fuel up. Denny, your bladder is not a time-saving device."],
     "sandpoint": ["The Long Bridge. Two miles of lake. Denny will tell you how long it is. It's two miles.",
@@ -803,7 +808,8 @@ def route_table(plan, title):
             cell, temp = '<span class="muted">no forecast yet</span>', ""
         dark = ' <span class="dark" title="after dark">🌙</span>' if r["dark"] else ""
         elev = f' <span class="elev">{s[4]:,} ft</span>' if s[7] in ("pass", "mtn") else ""
-        q = f'<span class="rq">{esc(sass(s[0]))}</span>' if s[0] in SASS else ""
+        qk = s[0] + "_back" if plan["direction"] == "back" and s[0] + "_back" in SASS else s[0]
+        q = f'<span class="rq">{esc(sass(qk))}</span>' if qk in SASS else ""
         rows.append(f'<li class="k-{s[7]}"><div class="t">{fmt_time(r["eta"])}{dark}</div>'
                     f'<div class="w"><b>{esc(s[1])}</b>{elev}<div class="rw">{cell}{temp}</div>{q}</div></li>')
     return f'''<details class="card route" {"open" if plan["direction"] == "go" else ""}>
@@ -1020,7 +1026,7 @@ def render(go, back, go_alts, back_alts, ens, fc, alerts, ws, totals):
 <dt>“Pass closed”</dt><dd>Usually for avalanche control or crashes, often for an hour or two. Wait it out at a town below the pass (North Bend or Cle Elum on I-90). Do not try another road around it.</dd>
 </dl>"""
     check = """<ul class="check">
-<li>Fill the gas tank in Ellensburg or Cle Elum going east, and in Spokane coming back. Keep it over half full.</li>
+<li>Gas: going east, stop in Ritzville and keep it over half full, then fill up in Post Falls or Coeur d'Alene, Idaho, where gas is usually cheaper. Coming home, fill up in Idaho before you cross back. Never let it get below half a tank in winter.</li>
 <li>Pack warm coats, gloves, blankets, water, snacks, a phone charger and any medicines in the car itself, not the trunk.</li>
 <li>Carry chains (or cables) and practice putting them on once at home. Snoqualmie has chain-up areas on both sides.</li>
 <li>Check this page and call 511 the night before and the morning you leave.</li>
