@@ -488,6 +488,8 @@ def fetch_wsdot():
                              cat=a.get("EventCategoryDescription") or "", pri=a.get("EventPriorityID") or 9,
                              when=a.get("LastModifiedDate")))
         keep.sort(key=lambda a: (not a["closed"], a["pri"]))
+        for a in keep:
+            log("ALERT", a["road"], "|", a["closed"], a["pri"], "|", a["cat"], "|", a["head"][:150])
         out["alerts"] = keep[:10]
         log("WSDOT alerts on route:", len(keep), "of", len(rows))
     except Exception as e:  # noqa: BLE001
