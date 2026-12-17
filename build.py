@@ -612,6 +612,71 @@ def fetch_wsdot():
 # ---------------------------------------------------------------------------------------------
 # HTML
 # ---------------------------------------------------------------------------------------------
+# ---------------------------------------------------------------------------------------------
+# Sass. Family friendly, aimed at Denny. Lines rotate once a day (not every refresh) and never
+# replace the safety info: they sit on top of it in their own little bubble.
+# ---------------------------------------------------------------------------------------------
+import hashlib
+
+SASS = {
+    "header": [
+        "Built with love, and with Denny's driving record firmly in mind.",
+        "Denny, this page is smarter than your GPS and it doesn't sigh when you miss the exit.",
+        "Approved by everyone in the family except the guy who says he doesn't need a page.",
+        "Denny: yes, you've driven this before. No, that doesn't mean the mountain remembers you.",
+        "Now with live cameras, so we can all watch Denny pass the same semi four times.",
+        "The co-pilot has final say on all driving decisions. This has been reviewed by our legal team (the co-pilot).",
+    ],
+    "go": [
+        ["Smooth sailing. Even Denny can't mess this one up. Probably.", "Easy day. Denny, cruise control is not a personality, but today it'll do.",
+         "Roads look great. The biggest hazard on this trip is Denny's playlist."],
+        ["A little slick in spots. Denny, drive like the co-pilot is grading you. Because they are.",
+         "Some ice and wind out there. Leave room. Tailgating doesn't get you to the hot tub faster, Denny.",
+         "Use care. Denny, \"I've got all-wheel drive\" is famous last words in a lot of ditches every winter."],
+        ["Snowy pass. Chains in the car, Denny, and no, \"I'll figure it out\" is not a plan. Practice in the driveway.",
+         "Real winter driving today. Slow and steady. The semis can go first. Your ego can ride in the trunk.",
+         "Snow on the road. Denny, this is not the day to prove anything to the Subarus."],
+        ["Honestly? Wait it out. A day late with all your fenders beats on time without them.",
+         "Big storm. Nobody gets a trophy for crossing a closed pass, Denny. Stay put, eat pie.",
+         "This is a \"text Ryan and stay another night\" kind of day. The co-pilot agrees. The co-pilot always agrees with this page."],
+    ],
+    "back": [
+        ["Easy trip home. Denny, try to make it past Spokane before the first \"I'm making good time\" announcement.",
+         "Good roads home. You'll be back on the island before Denny finishes explaining the Long Bridge."],
+        ["Some slick spots heading home. Denny, nobody back home needs you early. Slow down.",
+         "Use care coming home. The leftovers will keep, Denny. Drive like it."],
+        ["Snowy pass on the way home. The good news: you've already done it once. The bad news: so had everyone in that ditch.",
+         "Winter driving home. Chains in the car, phone charged, and the co-pilot holds the snacks hostage until Cle Elum."],
+        ["Stay another night. We'll make more coffee. Denny can complain from the couch.",
+         "Don't go today. The pass doesn't care about your recycling day, Denny."],
+    ],
+    "snoqualmie": ["The summit. Denny, the chain-up area is the wide spot with all the sad people. Wave.",
+                   "Top of the pass. It's all downhill from here, which Denny will say every single time."],
+    "ryegrass": ["Wind turbine country. If the car feels like it's dancing, slow down. That's not Denny's driving. This time.",
+                 "Windy stretch to the Columbia River. Both hands on the wheel, Denny. Yes, both."],
+    "spokane": ["Spokane. Gas, bathroom, stretch. Denny's \"we don't need to stop\" has been overruled in advance.",
+                "Halfway-ish point in spirit. Fuel up. Denny, your bladder is not a time-saving device."],
+    "sandpoint": ["The Long Bridge. Two miles of lake. Denny will tell you how long it is. It's two miles.",
+                  "Sandpoint! Almost there. Denny, the road up the mountain is twisty, so no need to rush."],
+    "schweitzer": ["The mountain road. Low gear, slow and steady. If it's snowing hard, call Ryan before you start up.",
+                   "The last climb up the hill. Switchbacks ahead. This is not the Daytona 500, Denny."],
+    "snow": ["Translation for Denny: \"a few inches\" means slow down, not \"perfect, the car's got snow mode.\"",
+             "Snow totals: the one time a big number does not mean you're winning, Denny."],
+    "check": ["Yes, Denny, the snacks count as an emergency kit. No, not if you eat them by Everett.",
+              "Denny: the gas light is not a suggestion of how far you can make it."],
+}
+
+
+def sass(slot, sub=None):
+    pool = SASS[slot] if sub is None else SASS[slot][sub]
+    h = int(hashlib.md5(f"{TODAY.isoformat()}|{slot}|{sub}".encode()).hexdigest(), 16)
+    return pool[h % len(pool)]
+
+
+def quip(text):
+    return f'<p class="quip">{esc(text)}</p>'
+
+
 def fmt_time(t):
     return t.strftime("%-I:%M %p").replace(":00 ", " ")
 
@@ -681,6 +746,7 @@ def trip_card(plan, title, ens, alts, alt_plans):
   <p class="kicker">{esc(title)}</p>
   <h2>{esc(fmt_day(plan["day"]))}</h2>
   <div class="status">{badge(lv, True)}<p>{esc(LEVELS[lv][3]) if conf_k != "low" else "Early look only. This is what the weather models show today, and it will change. Check back as the day gets closer."}</p></div>
+  {quip(sass(plan["direction"], lv))}
   <div class="facts">
     <div><span>{"Best time to leave" if plan["timed"] else "Suggested time to leave"}</span><b>{fmt_time(b["depart"])}</b></div>
     <div><span>Drive time with stops</span><b>{fmt_dur(lo)} to {fmt_dur(hi)}</b></div>
@@ -708,8 +774,9 @@ def route_table(plan, title):
             cell, temp = '<span class="muted">no forecast yet</span>', ""
         dark = ' <span class="dark" title="after dark">🌙</span>' if r["dark"] else ""
         elev = f' <span class="elev">{s[4]:,} ft</span>' if s[7] in ("pass", "mtn") else ""
+        q = f'<span class="rq">{esc(sass(s[0]))}</span>' if s[0] in SASS else ""
         rows.append(f'<li class="k-{s[7]}"><div class="t">{fmt_time(r["eta"])}{dark}</div>'
-                    f'<div class="w"><b>{esc(s[1])}</b>{elev}<div class="rw">{cell}{temp}</div></div></li>')
+                    f'<div class="w"><b>{esc(s[1])}</b>{elev}<div class="rw">{cell}{temp}</div>{q}</div></li>')
     return f'''<details class="card route" {"open" if plan["direction"] == "go" else ""}>
 <summary><h3>{esc(title)}</h3><span class="muted">Stop by stop, if you leave at {fmt_time(plan["best"]["depart"])}</span></summary>
 <ol class="stops">{"".join(rows)}</ol>
@@ -754,6 +821,7 @@ falling on Sandpoint between now and Dec 30. Counted that way, that's about <b>{
 of actual snow in town{f", and about <b>{fmt_in(sw['snow'])} inches</b> up at Schweitzer village" if sw else ""}. Also, any single model run 10 or more days out
 often changes a lot from one run to the next. That's why this page uses {ens_count(ens)} runs and shows a range.</p></div>'''
     return f'''<section class="card snow"><h2>What the snow could look like</h2>
+{quip(sass("snow"))}
 <p>Inches of new snow, from {ens_count(ens)} forecast runs. The big number is the middle of the pack. The range covers most of the runs.</p>
 <div class="tw"><table class="snowt"><thead><tr><th></th>{heads}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>
 <p class="muted">{" ".join(esc(w[0] + ": " + w[3]) for w in windows)}</p>
@@ -892,6 +960,8 @@ footer{color:var(--mut);font-size:15px;padding:10px 0 40px}footer a{color:#6d28d
 .tw{overflow-x:auto}.snowt{font-size:17px}.snowt th{color:var(--ink);font-size:15px}.snowt tbody th{font-size:17px;text-align:left;padding-right:8px}
 .snowt td{min-width:120px}.in{font-size:24px}.sw{font-weight:700;color:var(--mut)}.rng{display:block;color:var(--mut);font-size:15px}
 .lnk{color:#6d28d9;font-weight:700;margin:6px 0}.maps{background:#f5f3ff;border-radius:14px;padding:4px 16px;margin-top:16px}
+.quip{background:#fdf2f8;border-left:5px solid #ec4899;border-radius:10px;padding:10px 14px;font-style:italic;color:#831843;margin:10px 0 14px}
+.hq{font-style:italic;color:#f9a8d4!important;font-size:19px!important}.rq{display:block;margin-top:6px;font-style:italic;color:#9d174d;font-size:16px}
 .zoom{position:fixed;inset:0;background:#000e;display:flex;align-items:center;justify-content:center;z-index:9;padding:10px}.zoom img{max-width:100%;max-height:100%}
 @media (max-width:560px){body{font-size:19px}.card{padding:18px}h2{font-size:28px}td,th{padding:8px 4px}}
 """
@@ -954,6 +1024,7 @@ def render(go, back, go_alts, back_alts, ens, fc, alerts, ws, totals):
 <h1>Your drive to Schweitzer</h1>
 <p>Whidbey Island to Schweitzer on <b>Sunday, Dec 27</b>, and home on <b>Wednesday, Dec 30</b>.</p>
 <p>About {round(TOTAL_MILES, -1)} miles each way: Deception Pass, I-5, then I-90 over Snoqualmie Pass to Spokane, then US-95 north to Sandpoint.</p>
+<p class="hq">{esc(sass("header"))}</p>
 <span class="count">{esc(count)}</span>
 </div></header>
 <main class="wrap">
@@ -967,7 +1038,7 @@ def render(go, back, go_alts, back_alts, ens, fc, alerts, ws, totals):
 {"" if live_first else live_html}
 {snow_html}
 <section class="card"><h2>What the road signs mean</h2>{signs}</section>
-<section class="card"><h2>Before you leave</h2>{check}</section>
+<section class="card"><h2>Before you leave</h2>{quip(sass("check"))}{check}</section>
 <section class="card"><h2>Helpful links</h2>{links}</section>
 {err_html}
 <footer>
