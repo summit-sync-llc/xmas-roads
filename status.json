@@ -1,0 +1,10 @@
+{
+ "updated": "2027-01-02T12:38:14.595528-08:00",
+ "errors": [
+  "Weather models: https://api.open-meteo.com/v1/forecast?latitude=48.406%2C48.475%2C47.85%2C47.495%2C47.424%... failed: HTTP Error 400: Bad Request",
+  "Ensemble: https://ensemble-api.open-meteo.com/v1/ensemble?latitude=47.424%2C46.94%2C47.659%2C48.26%2... failed: HTTP Error 400: Bad Request",
+  "Snow totals: https://api.open-meteo.com/v1/forecast?latitude=47.424%2C46.94%2C47.659%2C48.26%2C48.3676&... failed: HTTP Error 400: Bad Request"
+ ],
+ "go": null,
+ "back": null
+}
